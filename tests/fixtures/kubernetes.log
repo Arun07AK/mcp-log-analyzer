@@ -1,0 +1,15 @@
+2024-01-15T10:00:00.000000000Z stdout F Starting application server on port 8080
+2024-01-15T10:00:01.123456789Z stdout F Connected to database at postgres://db:5432/app
+2024-01-15T10:00:02.000000000Z stdout F Health check endpoint ready at /healthz
+2024-01-15T10:00:05.500000000Z stderr F Error: connection refused to redis://cache:6379
+2024-01-15T10:00:06.000000000Z stderr F Error: connection refused to redis://cache:6379
+2024-01-15T10:00:07.100000000Z stdout F Retrying redis connection in 5s...
+2024-01-15T10:00:12.200000000Z stdout F Connected to redis at redis://cache:6379
+2024-01-15T10:00:15.000000000Z stdout F INFO Serving request GET /api/users from 10.0.0.1
+2024-01-15T10:00:16.000000000Z stdout F INFO Serving request POST /api/orders from 10.0.0.2
+2024-01-15T10:00:17.500000000Z stderr F WARNING: High memory usage detected: 85% of 512Mi limit
+2024-01-15T10:00:20.000000000Z stdout F INFO Request completed in 245ms
+2024-01-15T10:00:25.000000000Z stderr F Error: OOMKilled - container exceeded memory limit
+2024-01-15T10:00:25.100000000Z stdout P Graceful shutdown initiated
+2024-01-15T10:00:25.200000000Z stdout F Graceful shutdown initiated...saving state
+2024-01-15T10:00:26.000000000Z stdout F Application stopped

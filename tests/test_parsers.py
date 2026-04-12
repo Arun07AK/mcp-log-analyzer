@@ -1,0 +1,190 @@
+"""Tests for log parsers."""
+
+from mcp_log_analyzer.parsers.nginx import NginxAccessParser, NginxErrorParser
+from mcp_log_analyzer.parsers.syslog import SyslogRFC3164Parser, SyslogRFC5424Parser
+from mcp_log_analyzer.parsers.json_log import JSONLogParser
+from mcp_log_analyzer.parsers.docker import DockerJSONParser, DockerComposeParser
+from mcp_log_analyzer.parsers.apache import ApacheAccessParser, ApacheErrorParser
+from mcp_log_analyzer.parsers.generic import GenericParser
+from mcp_log_analyzer.models import LogLevel
+
+
+class TestNginxAccessParser:
+    parser = NginxAccessParser()
+
+    def test_detect(self):
+        lines = [
+            '192.168.1.1 - - [15/Jan/2024:10:30:00 +0000] "GET /index.html HTTP/1.1" 200 1024 "-" "Mozilla/5.0"',
+            '10.0.0.1 - admin [15/Jan/2024:10:30:01 +0000] "POST /api/login HTTP/1.1" 401 256 "-" "curl/7.88"',
+        ]
+        assert self.parser.detect(lines) is True
+
+    def test_detect_negative(self):
+        lines = ["Jan 15 10:30:00 myhost sshd[1234]: Connection from 10.0.0.1"]
+        assert self.parser.detect(lines) is False
+
+    def test_parse_line(self):
+        line = '192.168.1.1 - - [15/Jan/2024:10:30:00 +0000] "GET /index.html HTTP/1.1" 200 1024 "http://example.com" "Mozilla/5.0"'
+        entry = self.parser.parse_line(1, line)
+        assert entry is not None
+        assert entry.ip_address == "192.168.1.1"
+        assert entry.method == "GET"
+        assert entry.path == "/index.html"
+        assert entry.status_code == 200
+        assert entry.response_size == 1024
+        assert entry.level == LogLevel.INFO
+    def test_parse_error_status(self):
+        line = '10.0.0.1 - - [15/Jan/2024:10:30:00 +0000] "GET /missing HTTP/1.1" 404 0 "-" "Mozilla/5.0"'
+        entry = self.parser.parse_line(1, line)
+        assert entry is not None
+        assert entry.status_code == 404
+        assert entry.level == LogLevel.WARNING
+
+    def test_parse_500(self):
+        line = '10.0.0.1 - - [15/Jan/2024:10:30:00 +0000] "GET /broken HTTP/1.1" 500 0 "-" "Mozilla/5.0"'
+        entry = self.parser.parse_line(1, line)
+        assert entry is not None
+        assert entry.status_code == 500
+        assert entry.level == LogLevel.ERROR
+
+
+class TestNginxErrorParser:
+    parser = NginxErrorParser()
+
+    def test_detect(self):
+        lines = ['2024/01/15 10:30:00 [error] 1234#5678: *99 connect() failed (111: Connection refused)']
+        assert self.parser.detect(lines) is True
+
+    def test_parse_line(self):
+        line = '2024/01/15 10:30:00 [error] 1234#5678: *99 connect() failed (111: Connection refused)'
+        entry = self.parser.parse_line(1, line)
+        assert entry is not None
+        assert entry.level == LogLevel.ERROR
+        assert entry.pid == 1234
+        assert "connect()" in entry.message
+
+
+class TestSyslogRFC3164Parser:
+    parser = SyslogRFC3164Parser()
+
+    def test_detect(self):
+        lines = ["Jan 15 10:30:00 myhost sshd[1234]: Connection from 10.0.0.1"]
+        assert self.parser.detect(lines) is True
+
+    def test_parse_line(self):
+        line = "Jan 15 10:30:00 myhost sshd[1234]: Failed password for root from 10.0.0.1"
+        entry = self.parser.parse_line(1, line)
+        assert entry is not None
+        assert entry.hostname == "myhost"
+        assert entry.source == "sshd"
+        assert entry.pid == 1234
+
+class TestSyslogRFC5424Parser:
+    parser = SyslogRFC5424Parser()
+
+    def test_detect(self):
+        lines = ["<34>1 2024-01-15T10:30:00.000Z myhost myapp 1234 ID1 - Application started"]
+        assert self.parser.detect(lines) is True
+
+    def test_parse_line(self):
+        line = "<34>1 2024-01-15T10:30:00.000Z myhost myapp 1234 ID1 - Application started"
+        entry = self.parser.parse_line(1, line)
+        assert entry is not None
+        assert entry.hostname == "myhost"
+        assert entry.source == "myapp"
+        assert entry.pid == 1234
+        assert "Application started" in entry.message
+
+
+class TestJSONLogParser:
+    parser = JSONLogParser()
+
+    def test_detect(self):
+        lines = ['{"timestamp": "2024-01-15T10:30:00Z", "level": "error", "message": "Something failed"}']
+        assert self.parser.detect(lines) is True
+
+    def test_detect_negative(self):
+        lines = ["Not a JSON line at all"]
+        assert self.parser.detect(lines) is False
+
+    def test_parse_line(self):
+        line = '{"timestamp": "2024-01-15T10:30:00Z", "level": "error", "message": "DB connection lost", "service": "api"}'
+        entry = self.parser.parse_line(1, line)
+        assert entry is not None
+        assert entry.level == LogLevel.ERROR
+        assert "DB connection lost" in entry.message
+        assert entry.source == "api"
+
+
+class TestDockerJSONParser:
+    parser = DockerJSONParser()
+
+    def test_detect(self):
+        lines = ['{"log":"Starting server\\n","stream":"stdout","time":"2024-01-15T10:30:00.000Z"}']
+        assert self.parser.detect(lines) is True
+
+    def test_parse_line(self):
+        line = '{"log":"Error: connection refused\\n","stream":"stderr","time":"2024-01-15T10:30:00.000Z"}'
+        entry = self.parser.parse_line(1, line)
+        assert entry is not None
+        assert entry.level == LogLevel.ERROR
+        assert "connection refused" in entry.message
+
+
+class TestDockerComposeParser:
+    parser = DockerComposeParser()
+
+    def test_detect(self):
+        lines = ["web-1  | 2024-01-15 10:30:00 INFO Starting application"]
+        assert self.parser.detect(lines) is True
+
+    def test_parse_line(self):
+        line = "web-1  | 2024-01-15 10:30:00 ERROR Failed to connect to database"
+        entry = self.parser.parse_line(1, line)
+        assert entry is not None
+        assert entry.source == "web-1"
+        assert entry.level == LogLevel.ERROR
+
+class TestApacheAccessParser:
+    parser = ApacheAccessParser()
+
+    def test_parse_line(self):
+        line = '192.168.1.1 - - [15/Jan/2024:10:30:00 +0000] "GET /page.html HTTP/1.1" 200 5120 "-" "Mozilla/5.0"'
+        entry = self.parser.parse_line(1, line)
+        assert entry is not None
+        assert entry.ip_address == "192.168.1.1"
+        assert entry.status_code == 200
+
+
+class TestApacheErrorParser:
+    parser = ApacheErrorParser()
+
+    def test_parse_line(self):
+        line = "[Mon Jan 15 10:30:00.123456 2024] [core:error] [pid 1234] [client 10.0.0.1:8080] File does not exist: /var/www/missing"
+        entry = self.parser.parse_line(1, line)
+        assert entry is not None
+        assert entry.level == LogLevel.ERROR
+        assert entry.pid == 1234
+
+
+class TestGenericParser:
+    parser = GenericParser()
+
+    def test_detect_always_true(self):
+        assert self.parser.detect(["anything"]) is True
+
+    def test_parse_with_level(self):
+        line = "2024-01-15 10:30:00 ERROR Something went wrong"
+        entry = self.parser.parse_line(1, line)
+        assert entry is not None
+        assert entry.level == LogLevel.ERROR
+
+    def test_parse_empty_line(self):
+        entry = self.parser.parse_line(1, "")
+        assert entry is None
+
+    def test_parse_info(self):
+        line = "2024-01-15 10:30:00 INFO Server started on port 8080"
+        entry = self.parser.parse_line(1, line)
+        assert entry is not None
+        assert entry.level == LogLevel.INFO

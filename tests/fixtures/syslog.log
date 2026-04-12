@@ -1,0 +1,15 @@
+Jan 15 10:00:00 webserver sshd[1234]: Accepted publickey for admin from 10.0.0.1 port 22 ssh2
+Jan 15 10:00:05 webserver kernel: [12345.678] TCP: out of memory -- consider increasing tcp_mem
+Jan 15 10:00:10 webserver nginx[5678]: 2024/01/15 10:00:10 [error] upstream timed out
+Jan 15 10:00:15 webserver systemd[1]: Started Daily Cleanup of Temporary Directories.
+Jan 15 10:00:20 webserver sshd[1235]: Failed password for root from 10.0.0.99 port 22 ssh2
+Jan 15 10:00:25 webserver sshd[1235]: Failed password for root from 10.0.0.99 port 22 ssh2
+Jan 15 10:00:30 webserver sshd[1235]: Failed password for root from 10.0.0.99 port 22 ssh2
+Jan 15 10:00:35 webserver cron[9000]: (root) CMD (/usr/local/bin/backup.sh)
+Jan 15 10:00:40 webserver kernel: [12346.000] EXT4-fs error (device sda1): ext4_find_entry: reading directory lblock 0
+Jan 15 10:00:45 webserver nginx[5678]: 2024/01/15 10:00:45 [warn] worker connections are not enough
+Jan 15 10:00:50 webserver systemd[1]: nginx.service: Main process exited, code=exited, status=1/FAILURE
+Jan 15 10:00:55 webserver systemd[1]: nginx.service: Failed with result 'exit-code'.
+Jan 15 10:01:00 webserver systemd[1]: Stopped A high performance web server and a reverse proxy server.
+Jan 15 10:01:05 webserver systemd[1]: Starting A high performance web server and a reverse proxy server...
+Jan 15 10:01:10 webserver systemd[1]: Started A high performance web server and a reverse proxy server.

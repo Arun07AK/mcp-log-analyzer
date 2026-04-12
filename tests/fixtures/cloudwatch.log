@@ -1,0 +1,14 @@
+START RequestId: a1b2c3d4-e5f6-7890-abcd-ef1234567890 Version: $LATEST
+2024-01-15T10:00:00.123Z a1b2c3d4-e5f6-7890-abcd-ef1234567890 INFO Initializing handler
+2024-01-15T10:00:00.456Z a1b2c3d4-e5f6-7890-abcd-ef1234567890 INFO Processing event: {"source": "api-gateway"}
+2024-01-15T10:00:01.000Z a1b2c3d4-e5f6-7890-abcd-ef1234567890 INFO Querying DynamoDB table users
+2024-01-15T10:00:01.500Z a1b2c3d4-e5f6-7890-abcd-ef1234567890 INFO Query returned 42 items
+2024-01-15T10:00:01.600Z a1b2c3d4-e5f6-7890-abcd-ef1234567890 INFO Returning response with status 200
+END RequestId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+REPORT RequestId: a1b2c3d4-e5f6-7890-abcd-ef1234567890 Duration: 1477.00 ms Billed Duration: 1478 ms Memory Size: 256 MB Max Memory Used: 128 MB
+START RequestId: b2c3d4e5-f6a7-8901-bcde-f12345678901 Version: $LATEST
+2024-01-15T10:00:05.000Z b2c3d4e5-f6a7-8901-bcde-f12345678901 INFO Initializing handler
+2024-01-15T10:00:05.100Z b2c3d4e5-f6a7-8901-bcde-f12345678901 ERROR Failed to connect to DynamoDB: timeout after 3000ms
+2024-01-15T10:00:05.200Z b2c3d4e5-f6a7-8901-bcde-f12345678901 ERROR Returning 500 Internal Server Error
+END RequestId: b2c3d4e5-f6a7-8901-bcde-f12345678901
+REPORT RequestId: b2c3d4e5-f6a7-8901-bcde-f12345678901 Duration: 3200.00 ms Billed Duration: 3200 ms Memory Size: 256 MB Max Memory Used: 96 MB

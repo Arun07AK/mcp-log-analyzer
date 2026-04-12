@@ -1,0 +1,67 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mcp-log-analyzer"
+version = "0.1.0"
+description = "MCP server for analyzing log files — locally, privately, instantly"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+authors = [
+    {name = "Arun AK", email = "arunarjunan9083@gmail.com"},
+]
+keywords = ["mcp", "log-analyzer", "devops", "monitoring", "fastmcp"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: System :: Logging",
+    "Topic :: Software Development :: Libraries",
+]
+dependencies = [
+    "mcp[cli]>=1.0.0",
+    "pydantic>=2.0.0",
+]
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "pytest-asyncio>=0.21",
+    "ruff>=0.1.0",
+    "mypy>=1.0.0",
+]
+
+[project.scripts]
+mcp-log-analyzer = "mcp_log_analyzer.server:main"
+
+[project.urls]
+Homepage = "https://github.com/Arun07AK/mcp-log-analyzer"
+Repository = "https://github.com/Arun07AK/mcp-log-analyzer"
+Issues = "https://github.com/Arun07AK/mcp-log-analyzer/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mcp_log_analyzer"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = false
+warn_unused_configs = true
+disallow_untyped_defs = false
+check_untyped_defs = true
+ignore_missing_imports = true
+# Optional[datetime] sorting is guarded at runtime; MCP SDK annotations use dict
+disable_error_code = ["arg-type", "type-var", "return-value", "operator", "misc"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
