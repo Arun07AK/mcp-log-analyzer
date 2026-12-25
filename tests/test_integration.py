@@ -312,6 +312,22 @@ class TestCache:
         assert cache.get(f2, 100) is not None
         assert cache.get(f3, 100) is not None
 
+    def test_cache_is_limited_by_total_lines(self):
+        cache = ParseCache(max_lines=100)
+        files = [str(FIXTURES / name) for name in ("nginx_access.log", "syslog.log", "kubernetes.log")]
+
+        from mcp_log_analyzer.models import LogEntry
+        from mcp_log_analyzer.parsers.generic import GenericParser
+        line = LogEntry(line_number=1, raw="", message="")
+        for path in files:
+            cache.put(path, 50, GenericParser(), [line] * 50)
+        assert [cache.get(path, 50) is not None for path in files] == [False, True, True]
+
+        # The newest file stays even if it is over the limit, so that it is not read again for each tool
+        cache.put(files[0], 500, GenericParser(), [line] * 500)
+        assert cache.get(files[0], 500) is not None
+        assert cache.size == 1
+
     def test_cache_clear(self):
         cache = ParseCache(max_entries=4)
         fixture = str(FIXTURES / "nginx_access.log")

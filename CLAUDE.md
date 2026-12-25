@@ -10,7 +10,7 @@ MCP Log Analyzer — a Model Context Protocol server that parses, searches, and 
 server.py          — FastMCP server, 8 tools, parser registry, caching integration
 models.py          — Pydantic models (LogEntry, AccessLogEntry, ErrorGroup, etc.)
 utils.py           — File I/O, timestamp parsing, format detection helpers
-cache.py           — LRU cache keyed by (path, mtime, size, max_lines)
+cache.py           — LRU cache keyed by (path, mtime, size, max_lines), at most 32 files and 200,000 lines
 parsers/           — One file per format, all extend BaseParser
 analyzers/         — Error grouping, pattern detection, anomaly detection, timeline
 ```
@@ -48,7 +48,7 @@ mypy src/mcp_log_analyzer/ # Type check
 - Use `parse_timestamp()` from utils for timestamp extraction
 - Use `detect_log_level()` from utils for level detection
 - Return `AccessLogEntry` (not `LogEntry`) for HTTP access logs
-- Parsed results are cached by file path + mtime + size + max_lines
+- Parsed results are cached by file path + mtime + size + max_lines (`log_search`, `log_parse` and `log_tail` read the file directly)
 - No external dependencies beyond `mcp[cli]` and `pydantic`
 
 ## Git Rules
