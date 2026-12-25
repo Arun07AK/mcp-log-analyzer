@@ -9,7 +9,9 @@ from mcp_log_analyzer.parsers.syslog import SyslogRFC3164Parser, SyslogRFC5424Pa
 from mcp_log_analyzer.parsers.json_log import JSONLogParser
 from mcp_log_analyzer.parsers.docker import DockerJSONParser, DockerComposeParser
 from mcp_log_analyzer.parsers.apache import ApacheAccessParser, ApacheErrorParser
+from mcp_log_analyzer.parsers.cloudwatch import CloudWatchParser
 from mcp_log_analyzer.parsers.generic import GenericParser
+from mcp_log_analyzer.parsers.windows_event import WindowsEventParser
 from mcp_log_analyzer.models import LogLevel
 from mcp_log_analyzer.utils import parse_timestamp
 
@@ -220,3 +222,32 @@ class TestGenericParser:
         entry = self.parser.parse_line(1, line)
         assert entry is not None
         assert entry.level == LogLevel.INFO
+
+
+ACCESS = '10.0.0.1 - - [15/Jan/2024:10:30:00 +0000] "GET / HTTP/1.1" 200 1.5k "-" "curl"'
+
+
+@pytest.mark.parametrize("parser, line, field, value", [
+    (NginxAccessParser(), ACCESS, "response_size", None),
+    (ApacheAccessParser(), ACCESS, "response_size", None),
+    (DockerJSONParser(), '{"log": 123, "stream": "stdout"}', "message", "123"),
+    (DockerJSONParser(), '{"log": {"msg": "up"}, "stream": "stdout"}', "message", '{"msg": "up"}'),
+    (DockerJSONParser(), '{"log": "up", "attrs": null}', "message", "up"),
+    (DockerJSONParser(), '{"log": "up", "time": 1.5}', "timestamp", None),
+    (CloudWatchParser(), '{"message": "up", "timestamp": 1e300}', "message", "up"),
+    (CloudWatchParser(), '{"message": "up", "timestamp": NaN}', "timestamp", None),
+    (SyslogRFC5424Parser(), "<14>1 2024-01-15T10:30:00Z web app \u00b2 ID1 - up", "pid", None),
+    (WindowsEventParser(), '"Error","1/15/2024 10:30:00 AM","SCM","System","\u00b2","up"', "message", "up"),
+])
+def test_an_odd_value_does_not_stop_the_file(parser, line, field, value):
+    entry = parser.parse_line(1, line)
+    assert entry is not None
+    assert getattr(entry, field) == value
+
+
+@pytest.mark.parametrize("value", ["9" * 5000, "[" * 100_000 + "]" * 100_000], ids=["digits", "nesting"])
+@pytest.mark.parametrize("parser", [JSONLogParser(), DockerJSONParser(), CloudWatchParser()])
+def test_json_that_python_refuses_is_not_an_entry(parser, value):
+    line = f'{{"log": "up", "message": "up", "stream": "stdout", "n": {value}}}'
+    assert parser.detect([line]) is False
+    assert parser.parse_line(1, line) is None

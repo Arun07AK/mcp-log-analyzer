@@ -44,7 +44,7 @@ class JSONLogParser(BaseParser):
                 try:
                     json.loads(stripped)
                     json_count += 1
-                except json.JSONDecodeError:
+                except (ValueError, RecursionError):
                     pass
         return json_count >= len(lines[:10]) * 0.5
 
@@ -55,7 +55,7 @@ class JSONLogParser(BaseParser):
 
         try:
             obj = json.loads(stripped)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             return None
 
         if not isinstance(obj, dict):

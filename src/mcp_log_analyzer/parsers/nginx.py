@@ -67,7 +67,7 @@ class NginxAccessParser(BaseParser):
 
         status = int(m.group("status"))
         size_str = m.group("size")
-        size = int(size_str) if size_str != "-" else 0
+        size = int(size_str) if size_str.isdecimal() else 0 if size_str == "-" else None
 
         request = m.group("request")
         method, path = "", ""
