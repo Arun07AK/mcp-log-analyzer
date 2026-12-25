@@ -15,6 +15,7 @@ from .models import (
     ComparisonResult,
     LogEntry,
     LogFormat,
+    LogLevel,
     SearchResult,
     StatsResult,
 )
@@ -106,6 +107,17 @@ def _parse_file(file_path: str, max_lines: int = 50_000) -> tuple[BaseParser, li
 
     cache.put(file_path, max_lines, parser, entries)
     return parser, entries
+
+
+def _level_filter(level: Optional[str]) -> Optional[LogLevel]:
+    """Turn a level typed by the caller into a LogLevel. None means no filter."""
+    if not level:
+        return None
+    target = detect_log_level(level)
+    if target == LogLevel.UNKNOWN and level.lower() != "unknown":
+        names = ", ".join(lv.value for lv in LogLevel)
+        raise ValueError(f"Unknown level '{level}'. Use one of: {names}")
+    return target
 
 
 def _level_counts(entries: list[LogEntry]) -> dict[str, int]:
@@ -304,6 +316,10 @@ async def log_search(params: LogSearchInput) -> str:
         regex = re.compile(params.pattern, re.IGNORECASE)
     except re.error as e:
         return json.dumps({"error": f"Invalid regex: {e}"})
+    try:
+        level = _level_filter(params.level)
+    except ValueError as e:
+        return json.dumps({"error": str(e)})
 
     try:
         parser, entries = _parse_file(params.file_path)
@@ -313,10 +329,8 @@ async def log_search(params: LogSearchInput) -> str:
     matches: list[LogEntry] = []
     for entry in entries:
         if regex.search(entry.raw):
-            if params.level:
-                target = detect_log_level(params.level)
-                if entry.level != target:
-                    continue
+            if level and entry.level != level:
+                continue
             matches.append(entry)
             if len(matches) >= params.max_results:
                 break
@@ -531,6 +545,11 @@ async def log_tail(params: LogTailInput) -> str:
     Like 'tail -n' but with parsed structure and optional filtering.
     """
     try:
+        level = _level_filter(params.level)
+    except ValueError as e:
+        return json.dumps({"error": str(e)})
+
+    try:
         total = count_file_lines(params.file_path)
         offset = max(0, total - params.n * 2)  # read extra to account for filtering
 
@@ -543,10 +562,8 @@ async def log_tail(params: LogTailInput) -> str:
         for line_no, line in read_file_lines(params.file_path, max_lines=params.n * 2, offset=offset):
             entry = parser.parse_line(line_no, line)
             if entry is not None:
-                if params.level:
-                    target = detect_log_level(params.level)
-                    if entry.level != target:
-                        continue
+                if level and entry.level != level:
+                    continue
                 entries.append(entry)
 
         tail_entries = entries[-params.n:]
