@@ -89,3 +89,10 @@ class TestMissingYear:
         ]
         timeline = call(log_analyze, LogAnalyzeInput(file_path=str(log)))["timeline"]
         assert [bucket["total"] for bucket in timeline] == [3, 2]
+
+
+def test_empty_file_has_no_specific_format(tmp_path):
+    log = tmp_path / "empty.log"
+    log.write_text("")
+    result = call(log_parse, LogParseInput(file_path=str(log)))
+    assert (result["format_detected"], result["entries"]) == ("generic", [])

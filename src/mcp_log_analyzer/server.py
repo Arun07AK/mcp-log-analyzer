@@ -69,6 +69,8 @@ PARSERS: list[BaseParser] = [
 
 def _pick_parser(sample_lines: list[str]) -> BaseParser:
     """Pick the best parser for the given sample lines."""
+    if not sample_lines:  # an empty file would match every format
+        return PARSERS[-1]
     for parser in PARSERS:
         if parser.detect(sample_lines):
             return parser
