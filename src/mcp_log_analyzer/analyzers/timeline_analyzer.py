@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 from ..models import LogEntry, LogLevel, TimelineBucket
 from ..utils import is_error_level, is_warning_level
@@ -36,28 +36,19 @@ def analyze_timeline(
     # Align to bucket boundary
     start = first_ts.replace(minute=0, second=0, microsecond=0)  # type: ignore[union-attr]
 
-    buckets: dict[datetime, TimelineBucket] = {}
+    buckets: list[TimelineBucket] = []
     current = start
     while current <= last_ts:  # type: ignore[operator]
-        buckets[current] = TimelineBucket(
+        buckets.append(TimelineBucket(
             start=current,
             end=current + delta,
-        )
+        ))
         current += delta
 
     # Fill buckets
     for entry in timed:
-        ts = entry.timestamp
-        # Find the right bucket
-        bucket_key = start
-        for bk in sorted(buckets.keys()):
-            if ts >= bk and ts < bk + delta:  # type: ignore[operator]
-                bucket_key = bk
-                break
-
-        bucket = buckets.get(bucket_key)
-        if bucket is None:
-            continue
+        # Buckets run from start with no gaps, so the time offset gives the index
+        bucket = buckets[(entry.timestamp - start) // delta]  # type: ignore[operator]
 
         bucket.total += 1
         if is_error_level(entry.level):
@@ -70,13 +61,11 @@ def analyze_timeline(
             bucket.debug += 1
 
     # Compute error rates
-    result = []
-    for bucket in sorted(buckets.values(), key=lambda b: b.start):
+    for bucket in buckets:
         if bucket.total > 0:
             bucket.error_rate = round(bucket.errors / bucket.total, 4)
-        result.append(bucket)
 
-    return result
+    return buckets
 
 def find_peak_hours(timeline: list[TimelineBucket], top_n: int = 3) -> list[dict]:
     """Find the busiest time buckets."""

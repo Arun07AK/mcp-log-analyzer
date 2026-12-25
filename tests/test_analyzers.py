@@ -153,6 +153,20 @@ class TestTimelineAnalyzer:
         assert timeline[0].total == 4
         assert timeline[0].error_rate == 0.5
 
+    def test_entries_land_in_the_bucket_that_contains_them(self):
+        base = datetime(2024, 1, 15, 10, 0, 0)
+        # Buckets are 10:00, 10:07, 10:14, 10:21; an edge belongs to the later bucket
+        offsets = [
+            timedelta(minutes=2),
+            timedelta(minutes=6, seconds=59),
+            timedelta(minutes=7),
+            timedelta(minutes=21),
+        ]
+        entries = [_make_entry(i, ts=base + off) for i, off in enumerate(offsets)]
+        timeline = analyze_timeline(entries, bucket_minutes=7)
+        assert [b.total for b in timeline] == [2, 1, 0, 1]
+        assert timeline[1].start == base + timedelta(minutes=7)
+
     def test_find_peak_hours(self):
         base = datetime(2024, 1, 15, 10, 0, 0)
         entries = []
