@@ -251,3 +251,15 @@ def test_json_that_python_refuses_is_not_an_entry(parser, value):
     line = f'{{"log": "up", "message": "up", "stream": "stdout", "n": {value}}}'
     assert parser.detect([line]) is False
     assert parser.parse_line(1, line) is None
+
+
+@pytest.mark.parametrize("fields, level", [
+    ('"level": 10', LogLevel.TRACE), ('"level": 20', LogLevel.DEBUG), ('"level": 30', LogLevel.INFO),
+    ('"level": 40', LogLevel.WARNING), ('"level": 50', LogLevel.ERROR), ('"level": 60', LogLevel.CRITICAL),
+    ('"level": 35', LogLevel.UNKNOWN), ('"level": true', LogLevel.UNKNOWN), ('"level": [50]', LogLevel.UNKNOWN),
+    ('"priority": 50', LogLevel.UNKNOWN), ('"level": "error"', LogLevel.ERROR),
+])
+def test_json_level_numbers(fields, level):
+    entry = JSONLogParser().parse_line(1, f'{{{fields}, "msg": "x"}}')
+    assert entry is not None
+    assert entry.level == level

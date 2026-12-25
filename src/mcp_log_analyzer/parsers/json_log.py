@@ -15,6 +15,16 @@ TIMESTAMP_FIELDS = ["timestamp", "time", "ts", "@timestamp", "datetime", "date",
 # Common field names for log level
 LEVEL_FIELDS = ["level", "severity", "log_level", "loglevel", "lvl", "priority"]
 
+# Numbers that pino and bunyan write in "level"
+NUMERIC_LEVELS = {
+    10: LogLevel.TRACE,
+    20: LogLevel.DEBUG,
+    30: LogLevel.INFO,
+    40: LogLevel.WARNING,
+    50: LogLevel.ERROR,
+    60: LogLevel.CRITICAL,
+}
+
 # Common field names for message
 MESSAGE_FIELDS = ["message", "msg", "text", "log", "description", "body"]
 
@@ -67,7 +77,9 @@ class JSONLogParser(BaseParser):
 
         # Extract level
         lvl_key = _find_field(obj, LEVEL_FIELDS)
-        if lvl_key:
+        if lvl_key and lvl_key.lower() == "level" and isinstance(obj[lvl_key], int):
+            level = NUMERIC_LEVELS.get(obj[lvl_key], LogLevel.UNKNOWN)
+        elif lvl_key:
             level = detect_log_level(str(obj[lvl_key]))
         else:
             level = LogLevel.UNKNOWN
