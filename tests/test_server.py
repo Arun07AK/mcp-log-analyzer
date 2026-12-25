@@ -6,7 +6,8 @@ import json
 import pytest
 
 from mcp_log_analyzer.server import (
-    LogParseInput, LogSearchInput, LogTailInput, log_parse, log_search, log_tail,
+    LogAnalyzeInput, LogParseInput, LogSearchInput, LogTailInput,
+    log_analyze, log_parse, log_search, log_tail,
 )
 
 
@@ -69,3 +70,22 @@ class TestParseCounts:
         part = call(log_parse, LogParseInput(file_path=str(log), offset=2, max_lines=3))
         assert part["total_lines"] == 10
         assert (part["parsed_lines"], part["failed_lines"]) == (2, 0)
+
+
+class TestMissingYear:
+    def test_klog_lines_take_the_year_of_the_dated_lines_around_them(self, tmp_path):
+        log = tmp_path / "pod.log"
+        log.write_text(
+            "E1231 23:59:50.000000  1 server.go:1] before\n"
+            "2024-12-31T23:59:55.000000000Z stdout F last year\n"
+            "2025-01-01T00:00:05.000000000Z stdout F new year\n"
+            "E1231 23:59:59.000000  1 server.go:1] late\n"
+            "E0101 00:00:10.000000  1 server.go:1] after\n"
+        )
+        entries = call(log_parse, LogParseInput(file_path=str(log)))["entries"]
+        assert [e["timestamp"] for e in entries] == [
+            "2024-12-31T23:59:50", "2024-12-31T23:59:55", "2025-01-01T00:00:05",
+            "2024-12-31T23:59:59", "2025-01-01T00:00:10",
+        ]
+        timeline = call(log_analyze, LogAnalyzeInput(file_path=str(log)))["timeline"]
+        assert [bucket["total"] for bucket in timeline] == [3, 2]

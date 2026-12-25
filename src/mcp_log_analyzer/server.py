@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -21,6 +22,7 @@ from .models import (
     StatsResult,
 )
 from .utils import (
+    NO_YEAR,
     count_file_lines,
     detect_log_level,
     format_count,
@@ -79,12 +81,32 @@ def _parser_for(file_path: str) -> BaseParser:
 
 
 def _make_times_comparable(entries: list[LogEntry]) -> None:
-    """Drop UTC offsets if only some entries have one: Python cannot compare the two kinds."""
+    """Even out times that only some entries give in full.
+
+    UTC offsets are dropped, as Python cannot compare times with and without one. A
+    missing year becomes the one closest to the last dated entry (or to the first).
+    """
     has_offset = {e.timestamp.tzinfo is not None for e in entries if e.timestamp}
     if len(has_offset) == 2:
         for e in entries:
             if e.timestamp:
                 e.timestamp = e.timestamp.replace(tzinfo=None)
+
+    dated = next((e.timestamp for e in entries if e.timestamp and e.timestamp.year != NO_YEAR), None)
+    if dated is None:
+        return
+    for e in entries:
+        ts = e.timestamp
+        if ts is None:
+            continue
+        if ts.year != NO_YEAR:
+            dated = ts
+            continue
+        year = NO_YEAR + round((dated - ts) / timedelta(days=365.2425))
+        try:
+            e.timestamp = ts.replace(year=year)
+        except ValueError:  # Feb 29 of another year
+            e.timestamp = None
 
 
 def _parse_file(file_path: str, max_lines: int = 50_000) -> tuple[BaseParser, list[LogEntry]]:

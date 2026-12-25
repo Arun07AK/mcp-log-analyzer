@@ -1,5 +1,7 @@
 """Tests for Kubernetes, CloudWatch, and Windows Event Log parsers."""
 
+from datetime import datetime
+
 from mcp_log_analyzer.parsers.kubernetes import KubernetesParser
 from mcp_log_analyzer.parsers.cloudwatch import CloudWatchParser
 from mcp_log_analyzer.parsers.windows_event import WindowsEventParser
@@ -73,6 +75,15 @@ class TestKubernetesParser:
         entry = self.parser.parse_line(1, line)
         assert entry is not None
         assert entry.level == LogLevel.CRITICAL
+
+    def test_klog_time(self):
+        entry = self.parser.parse_line(1, "I0229 10:30:05.123456  12345 server.go:123] ok")
+        assert entry is not None
+        assert entry.timestamp == datetime(1904, 2, 29, 10, 30, 5)  # klog writes no year
+
+        entry = self.parser.parse_line(1, "I1301 10:30:05.123456  12345 server.go:123] ok")
+        assert entry is not None
+        assert entry.timestamp is None
 
     def test_parse_invalid(self):
         assert self.parser.parse_line(1, "just some random text") is None
