@@ -1,12 +1,41 @@
 """Tests for log parsers."""
 
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
 from mcp_log_analyzer.parsers.nginx import NginxAccessParser, NginxErrorParser
 from mcp_log_analyzer.parsers.syslog import SyslogRFC3164Parser, SyslogRFC5424Parser
 from mcp_log_analyzer.parsers.json_log import JSONLogParser
 from mcp_log_analyzer.parsers.docker import DockerJSONParser, DockerComposeParser
 from mcp_log_analyzer.parsers.apache import ApacheAccessParser, ApacheErrorParser
+from mcp_log_analyzer.parsers.cloudwatch import CloudWatchParser
 from mcp_log_analyzer.parsers.generic import GenericParser
+from mcp_log_analyzer.parsers.windows_event import WindowsEventParser
 from mcp_log_analyzer.models import LogLevel
+from mcp_log_analyzer.utils import parse_timestamp
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("2024-02-29T10:30:05.123Z", datetime(2024, 2, 29, 10, 30, 5)),
+        ("2024-01-15T10:30:05+05:30 msg", datetime(2024, 1, 15, 10, 30, 5)),
+        ("at 2024-01-15 10:30:05,123 INFO", datetime(2024, 1, 15, 10, 30, 5)),
+        (
+            "15/Jan/2024:10:30:05 -0330",
+            datetime(2024, 1, 15, 10, 30, 5, tzinfo=timezone(-timedelta(hours=3, minutes=30))),
+        ),
+        ("Dec  5 10:30:05 host", datetime(1904, 12, 5, 10, 30, 5)),
+        ("Feb 29 10:30:05 host", datetime(1904, 2, 29, 10, 30, 5)),
+        ("Feb 30 10:30:05 host", None),
+        ("2024-02-30 10:30:05", None),
+        ("15/Foo/2024:10:30:05 +0000", None),
+        ("no time here", None),
+    ],
+)
+def test_parse_timestamp(text, expected):
+    assert parse_timestamp(text) == expected
 
 
 class TestNginxAccessParser:
@@ -62,6 +91,7 @@ class TestNginxErrorParser:
         assert entry.level == LogLevel.ERROR
         assert entry.pid == 1234
         assert "connect()" in entry.message
+        assert entry.timestamp == datetime(2024, 1, 15, 10, 30, 0)
 
 
 class TestSyslogRFC3164Parser:
@@ -165,6 +195,12 @@ class TestApacheErrorParser:
         assert entry is not None
         assert entry.level == LogLevel.ERROR
         assert entry.pid == 1234
+        assert entry.timestamp == datetime(2024, 1, 15, 10, 30, 0)
+
+    def test_leap_day(self):
+        entry = self.parser.parse_line(1, "[Thu Feb 29 10:30:00 2024] [error] [client 10.0.0.1] msg")
+        assert entry is not None
+        assert entry.timestamp == datetime(2024, 2, 29, 10, 30, 0)
 
 
 class TestGenericParser:
@@ -188,3 +224,44 @@ class TestGenericParser:
         entry = self.parser.parse_line(1, line)
         assert entry is not None
         assert entry.level == LogLevel.INFO
+
+
+ACCESS = '10.0.0.1 - - [15/Jan/2024:10:30:00 +0000] "GET / HTTP/1.1" 200 1.5k "-" "curl"'
+
+
+@pytest.mark.parametrize("parser, line, field, value", [
+    (NginxAccessParser(), ACCESS, "response_size", None),
+    (ApacheAccessParser(), ACCESS, "response_size", None),
+    (DockerJSONParser(), '{"log": 123, "stream": "stdout"}', "message", "123"),
+    (DockerJSONParser(), '{"log": {"msg": "up"}, "stream": "stdout"}', "message", '{"msg": "up"}'),
+    (DockerJSONParser(), '{"log": "up", "attrs": null}', "message", "up"),
+    (DockerJSONParser(), '{"log": "up", "time": 1.5}', "timestamp", None),
+    (CloudWatchParser(), '{"message": "up", "timestamp": 1e300}', "message", "up"),
+    (CloudWatchParser(), '{"message": "up", "timestamp": NaN}', "timestamp", None),
+    (SyslogRFC5424Parser(), "<14>1 2024-01-15T10:30:00Z web app \u00b2 ID1 - up", "pid", None),
+    (WindowsEventParser(), '"Error","1/15/2024 10:30:00 AM","SCM","System","\u00b2","up"', "message", "up"),
+])
+def test_an_odd_value_does_not_stop_the_file(parser, line, field, value):
+    entry = parser.parse_line(1, line)
+    assert entry is not None
+    assert getattr(entry, field) == value
+
+
+@pytest.mark.parametrize("value", ["9" * 5000, "[" * 100_000 + "]" * 100_000], ids=["digits", "nesting"])
+@pytest.mark.parametrize("parser", [JSONLogParser(), DockerJSONParser(), CloudWatchParser()])
+def test_json_that_python_refuses_is_not_an_entry(parser, value):
+    line = f'{{"log": "up", "message": "up", "stream": "stdout", "n": {value}}}'
+    assert parser.detect([line]) is False
+    assert parser.parse_line(1, line) is None
+
+
+@pytest.mark.parametrize("fields, level", [
+    ('"level": 10', LogLevel.TRACE), ('"level": 20', LogLevel.DEBUG), ('"level": 30', LogLevel.INFO),
+    ('"level": 40', LogLevel.WARNING), ('"level": 50', LogLevel.ERROR), ('"level": 60', LogLevel.CRITICAL),
+    ('"level": 35', LogLevel.UNKNOWN), ('"level": true', LogLevel.UNKNOWN), ('"level": [50]', LogLevel.UNKNOWN),
+    ('"priority": 50', LogLevel.UNKNOWN), ('"level": "error"', LogLevel.ERROR),
+])
+def test_json_level_numbers(fields, level):
+    entry = JSONLogParser().parse_line(1, f'{{{fields}, "msg": "x"}}')
+    assert entry is not None
+    assert entry.level == level

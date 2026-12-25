@@ -28,7 +28,7 @@ class DockerJSONParser(BaseParser):
                     obj = json.loads(stripped)
                     if "log" in obj and "stream" in obj:
                         count += 1
-                except json.JSONDecodeError:
+                except (ValueError, RecursionError):
                     pass
         return count >= len(lines[:10]) * 0.5
 
@@ -38,15 +38,17 @@ class DockerJSONParser(BaseParser):
             return None
         try:
             obj = json.loads(stripped)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             return None
 
         if "log" not in obj:
             return None
 
-        log_msg = obj["log"].rstrip("\n")
+        log = obj["log"]
+        log_msg = log.rstrip("\n") if isinstance(log, str) else json.dumps(log)
         stream = obj.get("stream", "stdout")
         time_str = obj.get("time", "")
+        attrs = obj.get("attrs")
 
         level = LogLevel.ERROR if stream == "stderr" else detect_log_level(log_msg)
         if level == LogLevel.UNKNOWN and stream == "stdout":
@@ -55,10 +57,10 @@ class DockerJSONParser(BaseParser):
         return LogEntry(
             line_number=line_number,
             raw=raw_line,
-            timestamp=parse_timestamp(time_str) if time_str else None,
+            timestamp=parse_timestamp(str(time_str)) if time_str else None,
             level=level,
             message=log_msg,
-            extras={"stream": stream, "container": obj.get("attrs", {}).get("tag", "")},
+            extras={"stream": stream, "container": attrs.get("tag", "") if isinstance(attrs, dict) else ""},
         )
 
 COMPOSE_RE = re.compile(r"^(?P<container>\S+)\s+\|\s+(?P<message>.*)$")

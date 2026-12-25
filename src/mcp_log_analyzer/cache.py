@@ -21,12 +21,17 @@ CacheValue = tuple[BaseParser, list[LogEntry]]  # (parser, entries)
 class ParseCache:
     """Thread-safe LRU cache for parsed log file results."""
 
-    def __init__(self, max_entries: int = 32):
+    def __init__(self, max_entries: int = 32, max_lines: int = 200_000):
+        """Limit the cache to max_entries files and max_lines lines in total.
+
+        A line takes about 2 KB, so the default is about 400 MB.
+        """
         self._max = max_entries
+        self._max_lines = max_lines
         self._cache: OrderedDict[CacheKey, CacheValue] = OrderedDict()
         self._lock = threading.Lock()
 
-    def _make_key(self, file_path: str, max_lines: int) -> Optional[CacheKey]:
+    def make_key(self, file_path: str, max_lines: int) -> Optional[CacheKey]:
         """Build a cache key from file metadata. Returns None if file doesn't exist."""
         try:
             p = Path(file_path).expanduser().resolve()
@@ -37,7 +42,7 @@ class ParseCache:
 
     def get(self, file_path: str, max_lines: int) -> Optional[CacheValue]:
         """Look up cached parse results. Returns None on miss."""
-        key = self._make_key(file_path, max_lines)
+        key = self.make_key(file_path, max_lines)
         if key is None:
             return None
 
@@ -47,19 +52,34 @@ class ParseCache:
                 return self._cache[key]
         return None
 
-    def put(self, file_path: str, max_lines: int, parser: BaseParser, entries: list[LogEntry]) -> None:
-        """Store parsed results in cache."""
-        key = self._make_key(file_path, max_lines)
+    def put(
+        self,
+        file_path: str,
+        max_lines: int,
+        parser: BaseParser,
+        entries: list[LogEntry],
+        key: Optional[CacheKey] = None,
+    ) -> None:
+        """Store parsed results in cache.
+
+        Pass the key made before reading if the file may have changed since.
+        """
+        key = key or self.make_key(file_path, max_lines)
         if key is None:
             return
 
         with self._lock:
-            if key in self._cache:
-                self._cache.move_to_end(key)
-            else:
-                if len(self._cache) >= self._max:
-                    self._cache.popitem(last=False)
+            # A changed file never matches its old key again, so drop those entries
+            for old in [k for k in self._cache if k[0] == key[0] and k[1:3] != key[1:3]]:
+                del self._cache[old]
             self._cache[key] = (parser, entries)
+            self._cache.move_to_end(key)
+
+            # The newest entry stays even if it is over the limit by itself
+            lines = sum(len(cached) for _, cached in self._cache.values())
+            while len(self._cache) > 1 and (len(self._cache) > self._max or lines > self._max_lines):
+                _, (_, dropped) = self._cache.popitem(last=False)
+                lines -= len(dropped)
 
     def invalidate(self, file_path: str) -> None:
         """Remove all cached entries for a given file path."""

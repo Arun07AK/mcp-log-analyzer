@@ -2,6 +2,8 @@
 
 from datetime import datetime, timedelta
 
+import pytest
+
 from mcp_log_analyzer.models import LogEntry, LogLevel
 from mcp_log_analyzer.analyzers.error_analyzer import analyze_errors, categorize_error, _normalize_message
 from mcp_log_analyzer.analyzers.pattern_analyzer import analyze_patterns
@@ -138,7 +140,8 @@ class TestTimelineAnalyzer:
             _make_entry(4, LogLevel.WARNING, ts=base + timedelta(hours=2)),
         ]
         timeline = analyze_timeline(entries, bucket_minutes=60)
-        assert len(timeline) >= 2
+        assert [b.total for b in timeline] == [2, 1, 1]
+
     def test_error_rate(self):
         base = datetime(2024, 1, 15, 10, 0, 0)
         entries = [
@@ -152,6 +155,26 @@ class TestTimelineAnalyzer:
         assert timeline[0].errors == 2
         assert timeline[0].total == 4
         assert timeline[0].error_rate == 0.5
+
+    def test_refuses_a_range_with_far_too_many_buckets(self):
+        entries = [_make_entry(1, ts=datetime(1900, 1, 15)), _make_entry(2, ts=datetime(2024, 1, 15))]
+        with pytest.raises(ValueError, match="larger bucket_minutes"):
+            analyze_timeline(entries, bucket_minutes=60)
+        assert len(analyze_timeline(entries, bucket_minutes=1440)) == 45291
+
+    def test_entries_land_in_the_bucket_that_contains_them(self):
+        base = datetime(2024, 1, 15, 10, 0, 0)
+        # Buckets are 10:00, 10:07, 10:14, 10:21; an edge belongs to the later bucket
+        offsets = [
+            timedelta(minutes=2),
+            timedelta(minutes=6, seconds=59),
+            timedelta(minutes=7),
+            timedelta(minutes=21),
+        ]
+        entries = [_make_entry(i, ts=base + off) for i, off in enumerate(offsets)]
+        timeline = analyze_timeline(entries, bucket_minutes=7)
+        assert [b.total for b in timeline] == [2, 1, 0, 1]
+        assert timeline[1].start == base + timedelta(minutes=7)
 
     def test_find_peak_hours(self):
         base = datetime(2024, 1, 15, 10, 0, 0)

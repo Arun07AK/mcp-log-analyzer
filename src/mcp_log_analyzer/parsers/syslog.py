@@ -91,7 +91,7 @@ class SyslogRFC5424Parser(BaseParser):
         level = SYSLOG_SEVERITY.get(severity, LogLevel.UNKNOWN)
 
         procid = m.group("procid")
-        pid = int(procid) if procid != "-" and procid.isdigit() else None
+        pid = int(procid) if procid.isdecimal() else None
 
         return LogEntry(
             line_number=line_number,

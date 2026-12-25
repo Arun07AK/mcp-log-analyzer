@@ -56,7 +56,7 @@ class CloudWatchParser(BaseParser):
                     # Only match CloudWatch JSON if it has CW-specific fields
                     if "ingestionTime" in obj or "logStreamName" in obj or "eventId" in obj:
                         score += 1
-                except (json.JSONDecodeError, TypeError):
+                except (ValueError, TypeError, RecursionError):
                     pass
         return score >= len(lines[:10]) * 0.5
 
@@ -114,7 +114,10 @@ class CloudWatchParser(BaseParser):
                 if isinstance(ts_val, (int, float)):
                     # Epoch milliseconds
                     from datetime import datetime
-                    ts = datetime.fromtimestamp(ts_val / 1000 if ts_val > 1e12 else ts_val)
+                    try:
+                        ts = datetime.fromtimestamp(ts_val / 1000 if ts_val > 1e12 else ts_val)
+                    except (ValueError, OverflowError, OSError):
+                        pass  # not a time; keep the line without one
                 elif isinstance(ts_val, str):
                     ts = parse_timestamp(ts_val)
 
@@ -132,7 +135,7 @@ class CloudWatchParser(BaseParser):
                     message=msg,
                     extras={k: v for k, v in obj.items() if k not in ("message", "timestamp", "level")},
                 )
-            except (json.JSONDecodeError, TypeError):
+            except (ValueError, TypeError, RecursionError):
                 pass
 
         return None

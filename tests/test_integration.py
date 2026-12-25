@@ -1,10 +1,16 @@
 """Integration tests — parse real log fixtures through the full pipeline."""
 
+import asyncio
+import json
 from pathlib import Path
 
 
 from mcp_log_analyzer.models import LogFormat, LogLevel
-from mcp_log_analyzer.server import _parse_file, _pick_parser, _level_counts, _generate_summary
+from mcp_log_analyzer.server import (
+    _generate_summary, _level_counts, _parse_file, _pick_parser,
+    log_analyze, log_parse, log_stats, log_timeline,
+    LogAnalyzeInput, LogParseInput, LogStatsInput, LogTimelineInput,
+)
 from mcp_log_analyzer.analyzers.error_analyzer import analyze_errors
 from mcp_log_analyzer.analyzers.pattern_analyzer import analyze_patterns
 from mcp_log_analyzer.analyzers.anomaly_analyzer import analyze_anomalies
@@ -190,8 +196,25 @@ class TestFullPipeline:
     def test_timeline_produced(self):
         parser, entries = _parse_file(self.fixture)
         timeline = analyze_timeline(entries)
-        assert len(timeline) >= 1
-        assert all(b.total >= 0 for b in timeline)
+        assert sum(b.total for b in timeline) == len(entries) == 15
+
+
+class TestMixedTimezones:
+    def test_tools_accept_times_with_and_without_an_offset(self, tmp_path):
+        log = tmp_path / "compose.log"
+        log.write_text(
+            'web-1  | 10.0.0.1 - - [15/Jan/2024:10:00:00 +0000] "GET / HTTP/1.1" 502 157 "-" "curl"\n'
+            "web-1  | 2024-01-15 10:00:01 ERROR worker exited\n"
+            "web-1  | 2024/01/15 10:00:02 [error] 29#29: *1 connect() failed\n"
+        )
+        path = str(log)
+        for call in (
+            log_analyze(LogAnalyzeInput(file_path=path)),
+            log_parse(LogParseInput(file_path=path)),
+            log_stats(LogStatsInput(file_path=path)),
+            log_timeline(LogTimelineInput(file_path=path)),
+        ):
+            assert "error" not in json.loads(asyncio.run(call))
 
 
 class TestCache:
@@ -226,7 +249,39 @@ class TestCache:
     def test_cache_miss_different_max_lines(self):
         cache = ParseCache(max_entries=4)
         fixture = str(FIXTURES / "nginx_access.log")
+
+        from mcp_log_analyzer.parsers.generic import GenericParser
+        cache.put(fixture, 50000, GenericParser(), [])
         assert cache.get(fixture, 1000) is None
+
+    def test_cache_drops_old_versions_of_a_growing_file(self, tmp_path):
+        from mcp_log_analyzer.parsers.generic import GenericParser
+        cache = ParseCache(max_entries=4)
+        log = tmp_path / "app.log"
+
+        log.write_text("one\n")
+        cache.put(str(log), 100, GenericParser(), [])
+        log.write_text("one\ntwo\n")
+        cache.put(str(log), 100, GenericParser(), [])
+        cache.put(str(log), 200, GenericParser(), [])
+
+        assert cache.get(str(log), 100) is not None
+        assert cache.get(str(log), 200) is not None
+        assert cache.size == 2
+
+    def test_lines_written_while_reading_are_seen_next_time(self, tmp_path, monkeypatch):
+        log = tmp_path / "app.log"
+        log.write_text("INFO one\n")
+
+        def read_while_the_app_writes(path, **options):
+            yield from read_file_lines(path, **options)
+            if options.get("max_lines") == 100:
+                with open(log, "a") as fh:
+                    fh.write("INFO more\n")
+
+        monkeypatch.setattr("mcp_log_analyzer.server.read_file_lines", read_while_the_app_writes)
+        assert len(_parse_file(str(log), max_lines=100)[1]) == 1
+        assert len(_parse_file(str(log), max_lines=100)[1]) == 2
 
     def test_cache_invalidate(self):
         cache = ParseCache(max_entries=4)
@@ -256,6 +311,22 @@ class TestCache:
         assert cache.get(f1, 100) is None
         assert cache.get(f2, 100) is not None
         assert cache.get(f3, 100) is not None
+
+    def test_cache_is_limited_by_total_lines(self):
+        cache = ParseCache(max_lines=100)
+        files = [str(FIXTURES / name) for name in ("nginx_access.log", "syslog.log", "kubernetes.log")]
+
+        from mcp_log_analyzer.models import LogEntry
+        from mcp_log_analyzer.parsers.generic import GenericParser
+        line = LogEntry(line_number=1, raw="", message="")
+        for path in files:
+            cache.put(path, 50, GenericParser(), [line] * 50)
+        assert [cache.get(path, 50) is not None for path in files] == [False, True, True]
+
+        # The newest file stays even if it is over the limit, so that it is not read again for each tool
+        cache.put(files[0], 500, GenericParser(), [line] * 500)
+        assert cache.get(files[0], 500) is not None
+        assert cache.size == 1
 
     def test_cache_clear(self):
         cache = ParseCache(max_entries=4)

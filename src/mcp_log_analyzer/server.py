@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import sys
+from datetime import timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -15,10 +17,12 @@ from .models import (
     ComparisonResult,
     LogEntry,
     LogFormat,
+    LogLevel,
     SearchResult,
     StatsResult,
 )
 from .utils import (
+    NO_YEAR,
     count_file_lines,
     detect_log_level,
     format_count,
@@ -65,10 +69,46 @@ PARSERS: list[BaseParser] = [
 
 def _pick_parser(sample_lines: list[str]) -> BaseParser:
     """Pick the best parser for the given sample lines."""
+    if not sample_lines:  # an empty file would match every format
+        return PARSERS[-1]
     for parser in PARSERS:
         if parser.detect(sample_lines):
             return parser
     return PARSERS[-1]  # GenericParser
+
+
+def _parser_for(file_path: str) -> BaseParser:
+    """Pick the parser from the first lines of a file."""
+    return _pick_parser([line for _, line in read_file_lines(file_path, max_lines=50)])
+
+
+def _make_times_comparable(entries: list[LogEntry]) -> None:
+    """Even out times that only some entries give in full.
+
+    UTC offsets are dropped, as Python cannot compare times with and without one. A
+    missing year becomes the one closest to the last dated entry (or to the first).
+    """
+    has_offset = {e.timestamp.tzinfo is not None for e in entries if e.timestamp}
+    if len(has_offset) == 2:
+        for e in entries:
+            if e.timestamp:
+                e.timestamp = e.timestamp.replace(tzinfo=None)
+
+    dated = next((e.timestamp for e in entries if e.timestamp and e.timestamp.year != NO_YEAR), None)
+    if dated is None:
+        return
+    for e in entries:
+        ts = e.timestamp
+        if ts is None:
+            continue
+        if ts.year != NO_YEAR:
+            dated = ts
+            continue
+        year = NO_YEAR + round((dated - ts) / timedelta(days=365.2425))
+        try:
+            e.timestamp = ts.replace(year=year)
+        except ValueError:  # Feb 29 of another year
+            e.timestamp = None
 
 
 def _parse_file(file_path: str, max_lines: int = 50_000) -> tuple[BaseParser, list[LogEntry]]:
@@ -82,20 +122,29 @@ def _parse_file(file_path: str, max_lines: int = 50_000) -> tuple[BaseParser, li
     if cached is not None:
         return cached
 
-    sample = []
-    for _, line in read_file_lines(file_path, max_lines=50):
-        sample.append(line)
-
-    parser = _pick_parser(sample)
+    key = cache.make_key(file_path, max_lines)  # before reading, as the file may grow meanwhile
+    parser = _parser_for(file_path)
 
     entries: list[LogEntry] = []
     for line_no, line in read_file_lines(file_path, max_lines=max_lines):
         entry = parser.parse_line(line_no, line)
         if entry is not None:
             entries.append(entry)
+    _make_times_comparable(entries)
 
-    cache.put(file_path, max_lines, parser, entries)
+    cache.put(file_path, max_lines, parser, entries, key)
     return parser, entries
+
+
+def _level_filter(level: Optional[str]) -> Optional[LogLevel]:
+    """Turn a level typed by the caller into a LogLevel. None means no filter."""
+    if not level:
+        return None
+    target = detect_log_level(level)
+    if target == LogLevel.UNKNOWN and level.lower() != "unknown":
+        names = ", ".join(lv.value for lv in LogLevel)
+        raise ValueError(f"Unknown level '{level}'. Use one of: {names}")
+    return target
 
 
 def _level_counts(entries: list[LogEntry]) -> dict[str, int]:
@@ -266,7 +315,7 @@ async def log_analyze(params: LogAnalyzeInput) -> str:
             patterns=patterns,
             summary=summary,
         )
-        return result.model_dump_json(indent=2)
+        return result.model_dump_json()
     except FileNotFoundError:
         return json.dumps({"error": f"File not found: {params.file_path}"})
     except Exception as e:
@@ -294,29 +343,34 @@ async def log_search(params: LogSearchInput) -> str:
         regex = re.compile(params.pattern, re.IGNORECASE)
     except re.error as e:
         return json.dumps({"error": f"Invalid regex: {e}"})
-
     try:
-        parser, entries = _parse_file(params.file_path)
+        level = _level_filter(params.level)
+    except ValueError as e:
+        return json.dumps({"error": str(e)})
+
+    matches: list[LogEntry] = []
+    total_matches = 0
+    try:
+        parser = _parser_for(params.file_path)
+        # Only matching lines are parsed, and few are kept, so the whole file can be searched
+        for line_no, line in read_file_lines(params.file_path, max_lines=sys.maxsize):
+            if not regex.search(line):
+                continue
+            entry = parser.parse_line(line_no, line)
+            if entry is None or (level and entry.level != level):
+                continue
+            total_matches += 1
+            if len(matches) < params.max_results:
+                matches.append(entry)
     except FileNotFoundError:
         return json.dumps({"error": f"File not found: {params.file_path}"})
 
-    matches: list[LogEntry] = []
-    for entry in entries:
-        if regex.search(entry.raw):
-            if params.level:
-                target = detect_log_level(params.level)
-                if entry.level != target:
-                    continue
-            matches.append(entry)
-            if len(matches) >= params.max_results:
-                break
-
     result = SearchResult(
         query=params.pattern,
-        total_matches=len(matches),
+        total_matches=total_matches,
         matches=matches,
     )
-    return result.model_dump_json(indent=2)
+    return result.model_dump_json()
 
 @mcp.tool(
     name="log_parse",
@@ -335,29 +389,29 @@ async def log_parse(params: LogParseInput) -> str:
     timestamp, level, message, and source fields.
     """
     try:
-        sample = []
-        for _, line in read_file_lines(params.file_path, max_lines=50):
-            sample.append(line)
-
-        parser = _pick_parser(sample)
+        parser = _parser_for(params.file_path)
         entries: list[LogEntry] = []
+        failed_lines = 0
         for line_no, line in read_file_lines(params.file_path, max_lines=params.max_lines, offset=params.offset):
             entry = parser.parse_line(line_no, line)
             if entry is not None:
                 entries.append(entry)
+            elif line.strip():
+                failed_lines += 1
+        _make_times_comparable(entries)
 
         from .models import ParseResult
         timestamps = [e.timestamp for e in entries if e.timestamp]
         result = ParseResult(
             format_detected=parser.format_name,
-            total_lines=len(entries) + params.offset,
+            total_lines=count_file_lines(params.file_path),
             parsed_lines=len(entries),
-            failed_lines=0,
+            failed_lines=failed_lines,
             entries=entries[:params.max_lines],
             date_range_start=min(timestamps) if timestamps else None,
             date_range_end=max(timestamps) if timestamps else None,
         )
-        return result.model_dump_json(indent=2)
+        return result.model_dump_json()
     except FileNotFoundError:
         return json.dumps({"error": f"File not found: {params.file_path}"})
     except Exception as e:
@@ -397,7 +451,7 @@ async def log_errors(params: LogErrorsInput) -> str:
                 for g in groups
             ],
         }
-        return json.dumps(output, indent=2, default=str)
+        return json.dumps(output, separators=(",", ":"), default=str)
     except FileNotFoundError:
         return json.dumps({"error": f"File not found: {params.file_path}"})
     except Exception as e:
@@ -432,7 +486,7 @@ async def log_timeline(params: LogTimelineInput) -> str:
             "peak_hours": peaks,
             "error_spikes": spikes,
         }
-        return json.dumps(output, indent=2, default=str)
+        return json.dumps(output, separators=(",", ":"), default=str)
     except FileNotFoundError:
         return json.dumps({"error": f"File not found: {params.file_path}"})
     except Exception as e:
@@ -469,8 +523,8 @@ async def log_compare(params: LogCompareInput) -> str:
         freq_changes = []
         map_a = {g.pattern: g.count for g in errors_a}
         map_b = {g.pattern: g.count for g in errors_b}
-        for pattern in patterns_a & patterns_b:
-            ca, cb = map_a[pattern], map_b[pattern]
+        for pattern, ca in map_a.items():
+            cb = map_b.get(pattern, ca)
             if ca != cb:
                 change_pct = ((cb - ca) / ca * 100) if ca else 0
                 freq_changes.append({
@@ -498,7 +552,7 @@ async def log_compare(params: LogCompareInput) -> str:
             frequency_changes=freq_changes[:20],
             summary=" ".join(summary_parts),
         )
-        return result.model_dump_json(indent=2)
+        return result.model_dump_json()
     except FileNotFoundError as e:
         return json.dumps({"error": str(e)})
     except Exception as e:
@@ -520,22 +574,22 @@ async def log_tail(params: LogTailInput) -> str:
     Like 'tail -n' but with parsed structure and optional filtering.
     """
     try:
+        level = _level_filter(params.level)
+    except ValueError as e:
+        return json.dumps({"error": str(e)})
+
+    try:
         total = count_file_lines(params.file_path)
         offset = max(0, total - params.n * 2)  # read extra to account for filtering
 
-        sample = []
-        for _, line in read_file_lines(params.file_path, max_lines=50):
-            sample.append(line)
-        parser = _pick_parser(sample)
+        parser = _parser_for(params.file_path)
 
         entries: list[LogEntry] = []
         for line_no, line in read_file_lines(params.file_path, max_lines=params.n * 2, offset=offset):
             entry = parser.parse_line(line_no, line)
             if entry is not None:
-                if params.level:
-                    target = detect_log_level(params.level)
-                    if entry.level != target:
-                        continue
+                if level and entry.level != level:
+                    continue
                 entries.append(entry)
 
         tail_entries = entries[-params.n:]
@@ -553,7 +607,7 @@ async def log_tail(params: LogTailInput) -> str:
                 for e in tail_entries
             ],
         }
-        return json.dumps(output, indent=2)
+        return json.dumps(output, separators=(",", ":"))
     except FileNotFoundError:
         return json.dumps({"error": f"File not found: {params.file_path}"})
     except Exception as e:
@@ -623,7 +677,7 @@ async def log_stats(params: LogStatsInput) -> str:
             response_time_p95=_percentile(response_times, 95),
             response_time_p99=_percentile(response_times, 99),
         )
-        return result.model_dump_json(indent=2)
+        return result.model_dump_json()
     except FileNotFoundError:
         return json.dumps({"error": f"File not found: {params.file_path}"})
     except Exception as e:

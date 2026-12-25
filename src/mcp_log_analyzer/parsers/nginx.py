@@ -67,7 +67,7 @@ class NginxAccessParser(BaseParser):
 
         status = int(m.group("status"))
         size_str = m.group("size")
-        size = int(size_str) if size_str != "-" else 0
+        size = int(size_str) if size_str.isdecimal() else 0 if size_str == "-" else None
 
         request = m.group("request")
         method, path = "", ""
@@ -114,7 +114,7 @@ class NginxErrorParser(BaseParser):
         return LogEntry(
             line_number=line_number,
             raw=raw_line,
-            timestamp=parse_timestamp(m.group("time")),
+            timestamp=parse_timestamp(m.group("time").replace("/", "-")),
             level=level,
             message=m.group("message"),
             pid=int(m.group("pid")),

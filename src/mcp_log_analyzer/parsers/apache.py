@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Optional
 
 from ..models import AccessLogEntry, LogEntry, LogFormat, LogLevel
@@ -74,7 +75,7 @@ class ApacheAccessParser(BaseParser):
 
         status = int(m.group("status"))
         size_str = m.group("size")
-        size = int(size_str) if size_str != "-" else 0
+        size = int(size_str) if size_str.isdecimal() else 0 if size_str == "-" else None
 
         request = m.group("request")
         method, path = "", ""
@@ -101,6 +102,14 @@ class ApacheAccessParser(BaseParser):
         )
 
 
+def _parse_error_time(text: str) -> Optional[datetime]:
+    """Parse "Mon Jan 15 10:30:00.123456 2024"; parse_timestamp would miss the year at the end."""
+    try:
+        return datetime.strptime(re.sub(r"\.\d+", "", text), "%a %b %d %H:%M:%S %Y")
+    except ValueError:
+        return parse_timestamp(text)
+
+
 class ApacheErrorParser(BaseParser):
     """Parser for Apache error log format."""
 
@@ -123,7 +132,7 @@ class ApacheErrorParser(BaseParser):
         return LogEntry(
             line_number=line_number,
             raw=raw_line,
-            timestamp=parse_timestamp(m.group("time")),
+            timestamp=_parse_error_time(m.group("time")),
             level=level,
             message=m.group("message"),
             pid=pid,

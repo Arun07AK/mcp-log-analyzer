@@ -94,7 +94,7 @@ class WindowsEventParser(BaseParser):
                 message=m.group("message"),
                 source=m.group("source"),
                 extras={
-                    "event_id": int(m.group("event_id")) if m.group("event_id").isdigit() else m.group("event_id"),
+                    "event_id": int(m.group("event_id")) if m.group("event_id").isdecimal() else m.group("event_id"),
                     "log_name": m.group("log"),
                 },
             )

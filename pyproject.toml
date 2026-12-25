@@ -26,7 +26,7 @@ classifiers = [
     "Topic :: Software Development :: Libraries",
 ]
 dependencies = [
-    "mcp[cli]>=1.0.0",
+    "mcp[cli]>=1.21.1,<2",
     "pydantic>=2.0.0",
 ]
 [project.optional-dependencies]
@@ -51,6 +51,10 @@ packages = ["src/mcp_log_analyzer"]
 [tool.ruff]
 target-version = "py310"
 line-length = 100
+
+[tool.ruff.lint]
+# The rules ruff enabled by default before 0.16; newer versions turn on many more.
+select = ["E4", "E7", "E9", "F"]
 
 [tool.mypy]
 python_version = "3.10"

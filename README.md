@@ -51,7 +51,7 @@ Or if using `uvx`:
   "mcpServers": {
     "log-analyzer": {
       "command": "uvx",
-      "args": ["--from", "mcp-log-analyzer", "mcp-log-analyzer"]
+      "args": ["--from", "git+https://github.com/Arun07AK/mcp-log-analyzer", "mcp-log-analyzer"]
     }
   }
 }
@@ -62,7 +62,7 @@ Or if using `uvx`:
 | Tool | Description |
 |------|-------------|
 | `log_analyze` | Full analysis — format detection, error grouping, patterns, anomalies, summary |
-| `log_search` | Search with regex, filter by level, time range |
+| `log_search` | Search the whole file with regex, filter by level |
 | `log_parse` | Parse and return structured entries |
 | `log_errors` | Extract errors/warnings grouped by type and frequency |
 | `log_timeline` | Error rate over time with spike detection |
@@ -77,7 +77,7 @@ Or if using `uvx`:
 → log_analyze with file_path="/var/log/nginx/error.log"
 ```
 
-**"Show me all 500 errors from the last hour"**
+**"Show me all 500 errors"**
 ```
 → log_search with file_path="/var/log/nginx/access.log", pattern="\" 500 "
 ```

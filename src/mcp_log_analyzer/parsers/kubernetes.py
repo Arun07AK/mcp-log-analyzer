@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Optional
 
 from ..models import LogEntry, LogFormat, LogLevel
-from ..utils import detect_log_level, parse_timestamp
+from ..utils import NO_YEAR, detect_log_level, parse_timestamp
 from .base import BaseParser
 
 # Kubernetes log format (from kubectl logs / container runtime):
@@ -34,6 +35,17 @@ KLOG_LEVELS = {
     "E": LogLevel.ERROR,
     "F": LogLevel.CRITICAL,
 }
+
+
+def _parse_klog_time(date: str, clock: str) -> Optional[datetime]:
+    """Parse "0115" and "10:30:00.123456"."""
+    try:
+        return datetime(
+            NO_YEAR, int(date[:2]), int(date[2:]),
+            int(clock[0:2]), int(clock[3:5]), int(clock[6:8]),
+        )
+    except ValueError:
+        return None
 
 
 class KubernetesParser(BaseParser):
@@ -78,7 +90,7 @@ class KubernetesParser(BaseParser):
             return LogEntry(
                 line_number=line_number,
                 raw=raw_line,
-                timestamp=parse_timestamp(m.group("time")),
+                timestamp=_parse_klog_time(m.group("date"), m.group("time")),
                 level=level,
                 message=m.group("message"),
                 source=source,
