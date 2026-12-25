@@ -327,17 +327,18 @@ async def log_search(params: LogSearchInput) -> str:
         return json.dumps({"error": f"File not found: {params.file_path}"})
 
     matches: list[LogEntry] = []
+    total_matches = 0
     for entry in entries:
         if regex.search(entry.raw):
             if level and entry.level != level:
                 continue
-            matches.append(entry)
-            if len(matches) >= params.max_results:
-                break
+            total_matches += 1
+            if len(matches) < params.max_results:
+                matches.append(entry)
 
     result = SearchResult(
         query=params.pattern,
-        total_matches=len(matches),
+        total_matches=total_matches,
         matches=matches,
     )
     return result.model_dump_json(indent=2)

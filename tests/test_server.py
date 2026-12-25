@@ -40,3 +40,12 @@ class TestLevelFilter:
         tail = call(log_tail, LogTailInput(file_path=str(log), level=level))
         assert [line["message"] for line in tail["lines"]] == [message]
         assert [m["message"] for m in search(log, ".", level=level)["matches"]] == [message]
+
+
+class TestSearch:
+    def test_total_counts_matches_beyond_max_results(self, tmp_path):
+        log = tmp_path / "app.log"
+        log.write_text("ERROR disk full\n" * 7 + "INFO ok\n")
+        result = search(log, "disk", max_results=3)
+        assert [m["line_number"] for m in result["matches"]] == [1, 2, 3]
+        assert result["total_matches"] == 7
