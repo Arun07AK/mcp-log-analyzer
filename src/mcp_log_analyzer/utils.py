@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Generator, Optional
 
@@ -29,6 +29,11 @@ TIMESTAMP_PATTERNS: list[tuple[re.Pattern, str]] = [
     # Unix epoch (milliseconds): 1705312200000
     (re.compile(r"^\d{13}$"), "epoch_ms"),
 ]
+
+_MONTHS = {
+    name: number
+    for number, name in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(), start=1)
+}
 
 # Log level keywords mapped to LogLevel enum
 LEVEL_KEYWORDS: dict[str, LogLevel] = {
@@ -101,6 +106,40 @@ def count_file_lines(file_path: str) -> int:
     return count
 
 
+def _build_datetime(raw: str, fmt: str) -> Optional[datetime]:
+    """Build the datetime strptime would return, at a fraction of its cost.
+
+    The matching regex has already fixed where each field sits in raw. Returns
+    None when a field is out of range, so the caller can fall back to strptime.
+    """
+    if not raw.isascii():  # \d also matches other scripts' digits; strptime decides
+        return None
+    try:
+        if fmt.startswith("%Y"):  # YYYY-MM-DD?HH:MM:SS; any UTC offset is ignored
+            return datetime(
+                int(raw[0:4]), int(raw[5:7]), int(raw[8:10]),
+                int(raw[11:13]), int(raw[14:16]), int(raw[17:19]),
+            )
+        if fmt.startswith("%d"):  # DD/Mon/YYYY:HH:MM:SS +HHMM
+            minutes = int(raw[24:26])
+            if minutes > 59:
+                return None
+            offset = timedelta(hours=int(raw[22:24]), minutes=minutes)
+            return datetime(
+                int(raw[7:11]), _MONTHS[raw[3:6]], int(raw[0:2]),
+                int(raw[12:14]), int(raw[15:17]), int(raw[18:20]),
+                tzinfo=timezone(-offset if raw[21] == "-" else offset),
+            )
+        # Mon DD HH:MM:SS; no year in the log, strptime uses 1900
+        month, day, clock = raw.split()
+        return datetime(
+            1900, _MONTHS[month], int(day),
+            int(clock[0:2]), int(clock[3:5]), int(clock[6:8]),
+        )
+    except (ValueError, KeyError):
+        return None
+
+
 def parse_timestamp(text: str) -> Optional[datetime]:
     """Attempt to parse a timestamp from text using known patterns.
     
@@ -118,6 +157,9 @@ def parse_timestamp(text: str) -> Optional[datetime]:
                 elif fmt == "epoch_ms":
                     return datetime.fromtimestamp(int(raw) / 1000)
                 else:
+                    fast = _build_datetime(raw, fmt)
+                    if fast is not None:
+                        return fast
                     # Strip fractional seconds and timezone for basic parsing
                     clean = re.sub(r"\.\d+", "", raw)
                     clean = re.sub(r"Z$", "+0000", clean)

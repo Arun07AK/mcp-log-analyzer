@@ -1,5 +1,9 @@
 """Tests for log parsers."""
 
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
 from mcp_log_analyzer.parsers.nginx import NginxAccessParser, NginxErrorParser
 from mcp_log_analyzer.parsers.syslog import SyslogRFC3164Parser, SyslogRFC5424Parser
 from mcp_log_analyzer.parsers.json_log import JSONLogParser
@@ -7,6 +11,27 @@ from mcp_log_analyzer.parsers.docker import DockerJSONParser, DockerComposeParse
 from mcp_log_analyzer.parsers.apache import ApacheAccessParser, ApacheErrorParser
 from mcp_log_analyzer.parsers.generic import GenericParser
 from mcp_log_analyzer.models import LogLevel
+from mcp_log_analyzer.utils import parse_timestamp
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("2024-02-29T10:30:05.123Z", datetime(2024, 2, 29, 10, 30, 5)),
+        ("2024-01-15T10:30:05+05:30 msg", datetime(2024, 1, 15, 10, 30, 5)),
+        ("at 2024-01-15 10:30:05,123 INFO", datetime(2024, 1, 15, 10, 30, 5)),
+        (
+            "15/Jan/2024:10:30:05 -0330",
+            datetime(2024, 1, 15, 10, 30, 5, tzinfo=timezone(-timedelta(hours=3, minutes=30))),
+        ),
+        ("Dec  5 10:30:05 host", datetime(1900, 12, 5, 10, 30, 5)),
+        ("2024-02-30 10:30:05", None),
+        ("15/Foo/2024:10:30:05 +0000", None),
+        ("no time here", None),
+    ],
+)
+def test_parse_timestamp(text, expected):
+    assert parse_timestamp(text) == expected
 
 
 class TestNginxAccessParser:
