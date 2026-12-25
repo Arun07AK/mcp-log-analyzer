@@ -30,6 +30,9 @@ TIMESTAMP_PATTERNS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"^\d{13}$"), "epoch_ms"),
 ]
 
+# The year given to log lines that have none. A leap year, so that Feb 29 is a date.
+NO_YEAR = 1904
+
 _MONTHS = {
     name: number
     for number, name in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(), start=1)
@@ -107,7 +110,7 @@ def count_file_lines(file_path: str) -> int:
 
 
 def _build_datetime(raw: str, fmt: str) -> Optional[datetime]:
-    """Build the datetime strptime would return, at a fraction of its cost.
+    """Build the datetime strptime would return (but for NO_YEAR), at a fraction of its cost.
 
     The matching regex has already fixed where each field sits in raw. Returns
     None when a field is out of range, so the caller can fall back to strptime.
@@ -130,10 +133,10 @@ def _build_datetime(raw: str, fmt: str) -> Optional[datetime]:
                 int(raw[12:14]), int(raw[15:17]), int(raw[18:20]),
                 tzinfo=timezone(-offset if raw[21] == "-" else offset),
             )
-        # Mon DD HH:MM:SS; no year in the log, strptime uses 1900
+        # Mon DD HH:MM:SS
         month, day, clock = raw.split()
         return datetime(
-            1900, _MONTHS[month], int(day),
+            NO_YEAR, _MONTHS[month], int(day),
             int(clock[0:2]), int(clock[3:5]), int(clock[6:8]),
         )
     except (ValueError, KeyError):
