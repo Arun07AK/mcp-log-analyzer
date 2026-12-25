@@ -315,7 +315,7 @@ async def log_analyze(params: LogAnalyzeInput) -> str:
             patterns=patterns,
             summary=summary,
         )
-        return result.model_dump_json(indent=2)
+        return result.model_dump_json()
     except FileNotFoundError:
         return json.dumps({"error": f"File not found: {params.file_path}"})
     except Exception as e:
@@ -370,7 +370,7 @@ async def log_search(params: LogSearchInput) -> str:
         total_matches=total_matches,
         matches=matches,
     )
-    return result.model_dump_json(indent=2)
+    return result.model_dump_json()
 
 @mcp.tool(
     name="log_parse",
@@ -411,7 +411,7 @@ async def log_parse(params: LogParseInput) -> str:
             date_range_start=min(timestamps) if timestamps else None,
             date_range_end=max(timestamps) if timestamps else None,
         )
-        return result.model_dump_json(indent=2)
+        return result.model_dump_json()
     except FileNotFoundError:
         return json.dumps({"error": f"File not found: {params.file_path}"})
     except Exception as e:
@@ -451,7 +451,7 @@ async def log_errors(params: LogErrorsInput) -> str:
                 for g in groups
             ],
         }
-        return json.dumps(output, indent=2, default=str)
+        return json.dumps(output, separators=(",", ":"), default=str)
     except FileNotFoundError:
         return json.dumps({"error": f"File not found: {params.file_path}"})
     except Exception as e:
@@ -486,7 +486,7 @@ async def log_timeline(params: LogTimelineInput) -> str:
             "peak_hours": peaks,
             "error_spikes": spikes,
         }
-        return json.dumps(output, indent=2, default=str)
+        return json.dumps(output, separators=(",", ":"), default=str)
     except FileNotFoundError:
         return json.dumps({"error": f"File not found: {params.file_path}"})
     except Exception as e:
@@ -552,7 +552,7 @@ async def log_compare(params: LogCompareInput) -> str:
             frequency_changes=freq_changes[:20],
             summary=" ".join(summary_parts),
         )
-        return result.model_dump_json(indent=2)
+        return result.model_dump_json()
     except FileNotFoundError as e:
         return json.dumps({"error": str(e)})
     except Exception as e:
@@ -607,7 +607,7 @@ async def log_tail(params: LogTailInput) -> str:
                 for e in tail_entries
             ],
         }
-        return json.dumps(output, indent=2)
+        return json.dumps(output, separators=(",", ":"))
     except FileNotFoundError:
         return json.dumps({"error": f"File not found: {params.file_path}"})
     except Exception as e:
@@ -677,7 +677,7 @@ async def log_stats(params: LogStatsInput) -> str:
             response_time_p95=_percentile(response_times, 95),
             response_time_p99=_percentile(response_times, 99),
         )
-        return result.model_dump_json(indent=2)
+        return result.model_dump_json()
     except FileNotFoundError:
         return json.dumps({"error": f"File not found: {params.file_path}"})
     except Exception as e:

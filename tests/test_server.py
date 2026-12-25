@@ -2,9 +2,12 @@
 
 import asyncio
 import json
+from pathlib import Path
+from typing import get_type_hints
 
 import pytest
 
+from mcp_log_analyzer import server
 from mcp_log_analyzer.server import (
     LogAnalyzeInput, LogCompareInput, LogErrorsInput, LogParseInput, LogSearchInput, LogTailInput,
     log_analyze, log_compare, log_errors, log_parse, log_search, log_tail,
@@ -115,3 +118,19 @@ class TestStableOrder:
         params = LogCompareInput(file_path_a=str(before), file_path_b=str(after))
         changes = call(log_compare, params)["frequency_changes"]
         assert [change["pattern"].split()[0] for change in changes] == names
+
+
+def test_every_tool_answers_in_compact_json():
+    log = str(Path(__file__).parent / "fixtures" / "nginx_access.log")
+    arguments = {
+        "log_search": {"file_path": log, "pattern": "."},
+        "log_compare": {"file_path_a": log, "file_path_b": log},
+    }
+    names = [tool.name for tool in asyncio.run(server.mcp.list_tools())]
+    assert len(names) == 8
+    for name in names:
+        tool = getattr(server, name)
+        params = get_type_hints(tool)["params"](**arguments.get(name, {"file_path": log}))
+        reply = asyncio.run(tool(params))
+        assert "error" not in json.loads(reply)
+        assert reply == json.dumps(json.loads(reply), separators=(",", ":")), name
