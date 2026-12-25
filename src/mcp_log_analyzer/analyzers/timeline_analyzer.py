@@ -7,6 +7,8 @@ from datetime import timedelta
 from ..models import LogEntry, LogLevel, TimelineBucket
 from ..utils import is_error_level, is_warning_level
 
+MAX_BUCKETS = 100_000  # already about 20 MB of JSON
+
 
 def analyze_timeline(
     entries: list[LogEntry],
@@ -35,6 +37,14 @@ def analyze_timeline(
 
     # Align to bucket boundary
     start = first_ts.replace(minute=0, second=0, microsecond=0)  # type: ignore[union-attr]
+
+    count = (last_ts - start) // delta + 1  # type: ignore[operator]
+    if count > MAX_BUCKETS:
+        raise ValueError(
+            f"log runs from {first_ts} to {last_ts}, which needs {count:,} buckets of "
+            f"{bucket_minutes} minutes (limit {MAX_BUCKETS:,}). Use a larger bucket_minutes, "
+            "or check for lines with a wrong or missing year"
+        )
 
     buckets: list[TimelineBucket] = []
     current = start

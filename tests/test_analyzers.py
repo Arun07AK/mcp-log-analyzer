@@ -2,6 +2,8 @@
 
 from datetime import datetime, timedelta
 
+import pytest
+
 from mcp_log_analyzer.models import LogEntry, LogLevel
 from mcp_log_analyzer.analyzers.error_analyzer import analyze_errors, categorize_error, _normalize_message
 from mcp_log_analyzer.analyzers.pattern_analyzer import analyze_patterns
@@ -152,6 +154,12 @@ class TestTimelineAnalyzer:
         assert timeline[0].errors == 2
         assert timeline[0].total == 4
         assert timeline[0].error_rate == 0.5
+
+    def test_refuses_a_range_with_far_too_many_buckets(self):
+        entries = [_make_entry(1, ts=datetime(1900, 1, 15)), _make_entry(2, ts=datetime(2024, 1, 15))]
+        with pytest.raises(ValueError, match="larger bucket_minutes"):
+            analyze_timeline(entries, bucket_minutes=60)
+        assert len(analyze_timeline(entries, bucket_minutes=1440)) == 45291
 
     def test_entries_land_in_the_bucket_that_contains_them(self):
         base = datetime(2024, 1, 15, 10, 0, 0)
