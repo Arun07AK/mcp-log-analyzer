@@ -1,10 +1,16 @@
 """Integration tests — parse real log fixtures through the full pipeline."""
 
+import asyncio
+import json
 from pathlib import Path
 
 
 from mcp_log_analyzer.models import LogFormat, LogLevel
-from mcp_log_analyzer.server import _parse_file, _pick_parser, _level_counts, _generate_summary
+from mcp_log_analyzer.server import (
+    _generate_summary, _level_counts, _parse_file, _pick_parser,
+    log_analyze, log_parse, log_stats, log_timeline,
+    LogAnalyzeInput, LogParseInput, LogStatsInput, LogTimelineInput,
+)
 from mcp_log_analyzer.analyzers.error_analyzer import analyze_errors
 from mcp_log_analyzer.analyzers.pattern_analyzer import analyze_patterns
 from mcp_log_analyzer.analyzers.anomaly_analyzer import analyze_anomalies
@@ -192,6 +198,24 @@ class TestFullPipeline:
         timeline = analyze_timeline(entries)
         assert len(timeline) >= 1
         assert all(b.total >= 0 for b in timeline)
+
+
+class TestMixedTimezones:
+    def test_tools_accept_times_with_and_without_an_offset(self, tmp_path):
+        log = tmp_path / "compose.log"
+        log.write_text(
+            'web-1  | 10.0.0.1 - - [15/Jan/2024:10:00:00 +0000] "GET / HTTP/1.1" 502 157 "-" "curl"\n'
+            "web-1  | 2024-01-15 10:00:01 ERROR worker exited\n"
+            "web-1  | 2024/01/15 10:00:02 [error] 29#29: *1 connect() failed\n"
+        )
+        path = str(log)
+        for call in (
+            log_analyze(LogAnalyzeInput(file_path=path)),
+            log_parse(LogParseInput(file_path=path)),
+            log_stats(LogStatsInput(file_path=path)),
+            log_timeline(LogTimelineInput(file_path=path)),
+        ):
+            assert "error" not in json.loads(asyncio.run(call))
 
 
 class TestCache:

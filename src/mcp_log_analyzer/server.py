@@ -71,6 +71,15 @@ def _pick_parser(sample_lines: list[str]) -> BaseParser:
     return PARSERS[-1]  # GenericParser
 
 
+def _make_times_comparable(entries: list[LogEntry]) -> None:
+    """Drop UTC offsets if only some entries have one: Python cannot compare the two kinds."""
+    has_offset = {e.timestamp.tzinfo is not None for e in entries if e.timestamp}
+    if len(has_offset) == 2:
+        for e in entries:
+            if e.timestamp:
+                e.timestamp = e.timestamp.replace(tzinfo=None)
+
+
 def _parse_file(file_path: str, max_lines: int = 50_000) -> tuple[BaseParser, list[LogEntry]]:
     """Parse a log file: detect format and return entries.
 
@@ -93,6 +102,7 @@ def _parse_file(file_path: str, max_lines: int = 50_000) -> tuple[BaseParser, li
         entry = parser.parse_line(line_no, line)
         if entry is not None:
             entries.append(entry)
+    _make_times_comparable(entries)
 
     cache.put(file_path, max_lines, parser, entries)
     return parser, entries
@@ -345,6 +355,7 @@ async def log_parse(params: LogParseInput) -> str:
             entry = parser.parse_line(line_no, line)
             if entry is not None:
                 entries.append(entry)
+        _make_times_comparable(entries)
 
         from .models import ParseResult
         timestamps = [e.timestamp for e in entries if e.timestamp]
