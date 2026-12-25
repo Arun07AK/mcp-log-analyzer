@@ -54,6 +54,9 @@ class ParseCache:
             return
 
         with self._lock:
+            # A changed file never matches its old key again, so drop those entries
+            for old in [k for k in self._cache if k[0] == key[0] and k[1:3] != key[1:3]]:
+                del self._cache[old]
             if key in self._cache:
                 self._cache.move_to_end(key)
             else:

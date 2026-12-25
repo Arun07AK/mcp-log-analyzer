@@ -250,7 +250,25 @@ class TestCache:
     def test_cache_miss_different_max_lines(self):
         cache = ParseCache(max_entries=4)
         fixture = str(FIXTURES / "nginx_access.log")
+
+        from mcp_log_analyzer.parsers.generic import GenericParser
+        cache.put(fixture, 50000, GenericParser(), [])
         assert cache.get(fixture, 1000) is None
+
+    def test_cache_drops_old_versions_of_a_growing_file(self, tmp_path):
+        from mcp_log_analyzer.parsers.generic import GenericParser
+        cache = ParseCache(max_entries=4)
+        log = tmp_path / "app.log"
+
+        log.write_text("one\n")
+        cache.put(str(log), 100, GenericParser(), [])
+        log.write_text("one\ntwo\n")
+        cache.put(str(log), 100, GenericParser(), [])
+        cache.put(str(log), 200, GenericParser(), [])
+
+        assert cache.get(str(log), 100) is not None
+        assert cache.get(str(log), 200) is not None
+        assert cache.size == 2
 
     def test_cache_invalidate(self):
         cache = ParseCache(max_entries=4)
