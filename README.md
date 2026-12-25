@@ -51,7 +51,7 @@ Or if using `uvx`:
   "mcpServers": {
     "log-analyzer": {
       "command": "uvx",
-      "args": ["--from", "mcp-log-analyzer", "mcp-log-analyzer"]
+      "args": ["--from", "git+https://github.com/Arun07AK/mcp-log-analyzer", "mcp-log-analyzer"]
     }
   }
 }
