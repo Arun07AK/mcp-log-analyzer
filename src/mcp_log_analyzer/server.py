@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -72,6 +73,11 @@ def _pick_parser(sample_lines: list[str]) -> BaseParser:
     return PARSERS[-1]  # GenericParser
 
 
+def _parser_for(file_path: str) -> BaseParser:
+    """Pick the parser from the first lines of a file."""
+    return _pick_parser([line for _, line in read_file_lines(file_path, max_lines=50)])
+
+
 def _make_times_comparable(entries: list[LogEntry]) -> None:
     """Drop UTC offsets if only some entries have one: Python cannot compare the two kinds."""
     has_offset = {e.timestamp.tzinfo is not None for e in entries if e.timestamp}
@@ -92,11 +98,7 @@ def _parse_file(file_path: str, max_lines: int = 50_000) -> tuple[BaseParser, li
     if cached is not None:
         return cached
 
-    sample = []
-    for _, line in read_file_lines(file_path, max_lines=50):
-        sample.append(line)
-
-    parser = _pick_parser(sample)
+    parser = _parser_for(file_path)
 
     entries: list[LogEntry] = []
     for line_no, line in read_file_lines(file_path, max_lines=max_lines):
@@ -321,20 +323,22 @@ async def log_search(params: LogSearchInput) -> str:
     except ValueError as e:
         return json.dumps({"error": str(e)})
 
-    try:
-        parser, entries = _parse_file(params.file_path)
-    except FileNotFoundError:
-        return json.dumps({"error": f"File not found: {params.file_path}"})
-
     matches: list[LogEntry] = []
     total_matches = 0
-    for entry in entries:
-        if regex.search(entry.raw):
-            if level and entry.level != level:
+    try:
+        parser = _parser_for(params.file_path)
+        # Only matching lines are parsed, and few are kept, so the whole file can be searched
+        for line_no, line in read_file_lines(params.file_path, max_lines=sys.maxsize):
+            if not regex.search(line):
+                continue
+            entry = parser.parse_line(line_no, line)
+            if entry is None or (level and entry.level != level):
                 continue
             total_matches += 1
             if len(matches) < params.max_results:
                 matches.append(entry)
+    except FileNotFoundError:
+        return json.dumps({"error": f"File not found: {params.file_path}"})
 
     result = SearchResult(
         query=params.pattern,
@@ -360,11 +364,7 @@ async def log_parse(params: LogParseInput) -> str:
     timestamp, level, message, and source fields.
     """
     try:
-        sample = []
-        for _, line in read_file_lines(params.file_path, max_lines=50):
-            sample.append(line)
-
-        parser = _pick_parser(sample)
+        parser = _parser_for(params.file_path)
         entries: list[LogEntry] = []
         for line_no, line in read_file_lines(params.file_path, max_lines=params.max_lines, offset=params.offset):
             entry = parser.parse_line(line_no, line)
@@ -554,10 +554,7 @@ async def log_tail(params: LogTailInput) -> str:
         total = count_file_lines(params.file_path)
         offset = max(0, total - params.n * 2)  # read extra to account for filtering
 
-        sample = []
-        for _, line in read_file_lines(params.file_path, max_lines=50):
-            sample.append(line)
-        parser = _pick_parser(sample)
+        parser = _parser_for(params.file_path)
 
         entries: list[LogEntry] = []
         for line_no, line in read_file_lines(params.file_path, max_lines=params.n * 2, offset=offset):

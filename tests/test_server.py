@@ -49,3 +49,9 @@ class TestSearch:
         result = search(log, "disk", max_results=3)
         assert [m["line_number"] for m in result["matches"]] == [1, 2, 3]
         assert result["total_matches"] == 7
+
+    def test_searches_the_whole_file(self, tmp_path):
+        log = tmp_path / "big.log"
+        log.write_text("INFO ok\n" * 50_001 + "ERROR needle\n")
+        result = search(log, "needle")
+        assert [m["line_number"] for m in result["matches"]] == [50_002]
