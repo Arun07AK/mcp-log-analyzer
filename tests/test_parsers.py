@@ -87,6 +87,7 @@ class TestNginxErrorParser:
         assert entry.level == LogLevel.ERROR
         assert entry.pid == 1234
         assert "connect()" in entry.message
+        assert entry.timestamp == datetime(2024, 1, 15, 10, 30, 0)
 
 
 class TestSyslogRFC3164Parser:
@@ -190,6 +191,12 @@ class TestApacheErrorParser:
         assert entry is not None
         assert entry.level == LogLevel.ERROR
         assert entry.pid == 1234
+        assert entry.timestamp == datetime(2024, 1, 15, 10, 30, 0)
+
+    def test_leap_day(self):
+        entry = self.parser.parse_line(1, "[Thu Feb 29 10:30:00 2024] [error] [client 10.0.0.1] msg")
+        assert entry is not None
+        assert entry.timestamp == datetime(2024, 2, 29, 10, 30, 0)
 
 
 class TestGenericParser:

@@ -114,7 +114,7 @@ class NginxErrorParser(BaseParser):
         return LogEntry(
             line_number=line_number,
             raw=raw_line,
-            timestamp=parse_timestamp(m.group("time")),
+            timestamp=parse_timestamp(m.group("time").replace("/", "-")),
             level=level,
             message=m.group("message"),
             pid=int(m.group("pid")),
