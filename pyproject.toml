@@ -52,6 +52,10 @@ packages = ["src/mcp_log_analyzer"]
 target-version = "py310"
 line-length = 100
 
+[tool.ruff.lint]
+# The rules ruff enabled by default before 0.16; newer versions turn on many more.
+select = ["E4", "E7", "E9", "F"]
+
 [tool.mypy]
 python_version = "3.10"
 warn_return_any = false
