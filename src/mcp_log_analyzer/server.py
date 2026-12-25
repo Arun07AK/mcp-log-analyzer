@@ -122,6 +122,7 @@ def _parse_file(file_path: str, max_lines: int = 50_000) -> tuple[BaseParser, li
     if cached is not None:
         return cached
 
+    key = cache.make_key(file_path, max_lines)  # before reading, as the file may grow meanwhile
     parser = _parser_for(file_path)
 
     entries: list[LogEntry] = []
@@ -131,7 +132,7 @@ def _parse_file(file_path: str, max_lines: int = 50_000) -> tuple[BaseParser, li
             entries.append(entry)
     _make_times_comparable(entries)
 
-    cache.put(file_path, max_lines, parser, entries)
+    cache.put(file_path, max_lines, parser, entries, key)
     return parser, entries
 
 

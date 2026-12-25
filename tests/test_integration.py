@@ -269,6 +269,20 @@ class TestCache:
         assert cache.get(str(log), 200) is not None
         assert cache.size == 2
 
+    def test_lines_written_while_reading_are_seen_next_time(self, tmp_path, monkeypatch):
+        log = tmp_path / "app.log"
+        log.write_text("INFO one\n")
+
+        def read_while_the_app_writes(path, **options):
+            yield from read_file_lines(path, **options)
+            if options.get("max_lines") == 100:
+                with open(log, "a") as fh:
+                    fh.write("INFO more\n")
+
+        monkeypatch.setattr("mcp_log_analyzer.server.read_file_lines", read_while_the_app_writes)
+        assert len(_parse_file(str(log), max_lines=100)[1]) == 1
+        assert len(_parse_file(str(log), max_lines=100)[1]) == 2
+
     def test_cache_invalidate(self):
         cache = ParseCache(max_entries=4)
         fixture = str(FIXTURES / "nginx_access.log")

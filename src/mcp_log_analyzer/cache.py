@@ -26,7 +26,7 @@ class ParseCache:
         self._cache: OrderedDict[CacheKey, CacheValue] = OrderedDict()
         self._lock = threading.Lock()
 
-    def _make_key(self, file_path: str, max_lines: int) -> Optional[CacheKey]:
+    def make_key(self, file_path: str, max_lines: int) -> Optional[CacheKey]:
         """Build a cache key from file metadata. Returns None if file doesn't exist."""
         try:
             p = Path(file_path).expanduser().resolve()
@@ -37,7 +37,7 @@ class ParseCache:
 
     def get(self, file_path: str, max_lines: int) -> Optional[CacheValue]:
         """Look up cached parse results. Returns None on miss."""
-        key = self._make_key(file_path, max_lines)
+        key = self.make_key(file_path, max_lines)
         if key is None:
             return None
 
@@ -47,9 +47,19 @@ class ParseCache:
                 return self._cache[key]
         return None
 
-    def put(self, file_path: str, max_lines: int, parser: BaseParser, entries: list[LogEntry]) -> None:
-        """Store parsed results in cache."""
-        key = self._make_key(file_path, max_lines)
+    def put(
+        self,
+        file_path: str,
+        max_lines: int,
+        parser: BaseParser,
+        entries: list[LogEntry],
+        key: Optional[CacheKey] = None,
+    ) -> None:
+        """Store parsed results in cache.
+
+        Pass the key made before reading if the file may have changed since.
+        """
+        key = key or self.make_key(file_path, max_lines)
         if key is None:
             return
 
