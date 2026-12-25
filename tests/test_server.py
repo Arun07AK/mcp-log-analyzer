@@ -6,8 +6,8 @@ import json
 import pytest
 
 from mcp_log_analyzer.server import (
-    LogAnalyzeInput, LogParseInput, LogSearchInput, LogTailInput,
-    log_analyze, log_parse, log_search, log_tail,
+    LogAnalyzeInput, LogCompareInput, LogErrorsInput, LogParseInput, LogSearchInput, LogTailInput,
+    log_analyze, log_compare, log_errors, log_parse, log_search, log_tail,
 )
 
 
@@ -96,3 +96,22 @@ def test_empty_file_has_no_specific_format(tmp_path):
     log.write_text("")
     result = call(log_parse, LogParseInput(file_path=str(log)))
     assert (result["format_detected"], result["entries"]) == ("generic", [])
+
+
+class TestStableOrder:
+    """Sets of strings come out in a different order in each run of Python."""
+
+    def test_samples_are_in_file_order(self, tmp_path):
+        log = tmp_path / "app.log"
+        log.write_text("".join(f"ERROR worker 1000{n} died\n" for n in (3, 1, 3, 4, 5)))
+        group, = call(log_errors, LogErrorsInput(file_path=str(log)))["error_groups"]
+        assert group["sample_messages"] == [f"worker 1000{n} died" for n in (3, 1, 4)]
+
+    def test_equal_frequency_changes_are_in_file_order(self, tmp_path):
+        names = ["disk", "net", "cpu", "fan", "bus", "ram"]
+        before, after = tmp_path / "before.log", tmp_path / "after.log"
+        before.write_text("".join(f"ERROR {name} broke\n" for name in names))
+        after.write_text("".join(f"ERROR {name} broke\n" for name in names * 2))
+        params = LogCompareInput(file_path_a=str(before), file_path_b=str(after))
+        changes = call(log_compare, params)["frequency_changes"]
+        assert [change["pattern"].split()[0] for change in changes] == names

@@ -45,7 +45,7 @@ def analyze_errors(
     result: list[ErrorGroup] = []
     for pattern, group_entries in groups.items():
         timestamps = [e.timestamp for e in group_entries if e.timestamp is not None]
-        samples = list({truncate(e.message, 200) for e in group_entries[:5]})[:3]
+        samples = list(dict.fromkeys(truncate(e.message, 200) for e in group_entries[:5]))[:3]
 
         result.append(
             ErrorGroup(

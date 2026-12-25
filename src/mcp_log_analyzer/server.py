@@ -522,8 +522,8 @@ async def log_compare(params: LogCompareInput) -> str:
         freq_changes = []
         map_a = {g.pattern: g.count for g in errors_a}
         map_b = {g.pattern: g.count for g in errors_b}
-        for pattern in patterns_a & patterns_b:
-            ca, cb = map_a[pattern], map_b[pattern]
+        for pattern, ca in map_a.items():
+            cb = map_b.get(pattern, ca)
             if ca != cb:
                 change_pct = ((cb - ca) / ca * 100) if ca else 0
                 freq_changes.append({
