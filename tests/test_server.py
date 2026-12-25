@@ -6,7 +6,7 @@ import json
 import pytest
 
 from mcp_log_analyzer.server import (
-    LogSearchInput, LogTailInput, log_search, log_tail,
+    LogParseInput, LogSearchInput, LogTailInput, log_parse, log_search, log_tail,
 )
 
 
@@ -55,3 +55,17 @@ class TestSearch:
         log.write_text("INFO ok\n" * 50_001 + "ERROR needle\n")
         result = search(log, "needle")
         assert [m["line_number"] for m in result["matches"]] == [50_002]
+
+
+class TestParseCounts:
+    def test_counts_the_lines_of_the_file_and_those_without_an_entry(self, tmp_path):
+        log = tmp_path / "app.log"
+        log.write_text('{"level": "info", "message": "up"}\nnot json\n\n' + '{"message": "x"}\n' * 7)
+
+        everything = call(log_parse, LogParseInput(file_path=str(log)))
+        assert everything["total_lines"] == 10
+        assert (everything["parsed_lines"], everything["failed_lines"]) == (8, 1)
+
+        part = call(log_parse, LogParseInput(file_path=str(log), offset=2, max_lines=3))
+        assert part["total_lines"] == 10
+        assert (part["parsed_lines"], part["failed_lines"]) == (2, 0)

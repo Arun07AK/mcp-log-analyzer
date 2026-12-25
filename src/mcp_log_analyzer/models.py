@@ -116,7 +116,7 @@ class ParseResult(BaseModel):
     format_detected: LogFormat = Field(description="Detected log format")
     total_lines: int = Field(description="Total lines in file")
     parsed_lines: int = Field(description="Successfully parsed lines")
-    failed_lines: int = Field(description="Lines that failed to parse")
+    failed_lines: int = Field(description="Lines read that gave no entry, blank ones aside")
     entries: list[LogEntry] = Field(default_factory=list, description="Parsed entries")
     date_range_start: Optional[datetime] = Field(default=None)
     date_range_end: Optional[datetime] = Field(default=None)

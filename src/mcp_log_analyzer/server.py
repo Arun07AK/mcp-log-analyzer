@@ -366,19 +366,22 @@ async def log_parse(params: LogParseInput) -> str:
     try:
         parser = _parser_for(params.file_path)
         entries: list[LogEntry] = []
+        failed_lines = 0
         for line_no, line in read_file_lines(params.file_path, max_lines=params.max_lines, offset=params.offset):
             entry = parser.parse_line(line_no, line)
             if entry is not None:
                 entries.append(entry)
+            elif line.strip():
+                failed_lines += 1
         _make_times_comparable(entries)
 
         from .models import ParseResult
         timestamps = [e.timestamp for e in entries if e.timestamp]
         result = ParseResult(
             format_detected=parser.format_name,
-            total_lines=len(entries) + params.offset,
+            total_lines=count_file_lines(params.file_path),
             parsed_lines=len(entries),
-            failed_lines=0,
+            failed_lines=failed_lines,
             entries=entries[:params.max_lines],
             date_range_start=min(timestamps) if timestamps else None,
             date_range_end=max(timestamps) if timestamps else None,
