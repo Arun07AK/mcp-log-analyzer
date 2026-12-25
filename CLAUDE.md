@@ -37,7 +37,7 @@ analyzers/         — Error grouping, pattern detection, anomaly detection, tim
 
 ```bash
 pip install -e ".[dev]"    # Install with dev deps
-pytest -v                  # Run tests (97 tests)
+pytest -v                  # Run tests
 ruff check src/ tests/     # Lint
 mypy src/mcp_log_analyzer/ # Type check
 ```

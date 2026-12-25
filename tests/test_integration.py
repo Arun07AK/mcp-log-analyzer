@@ -196,8 +196,7 @@ class TestFullPipeline:
     def test_timeline_produced(self):
         parser, entries = _parse_file(self.fixture)
         timeline = analyze_timeline(entries)
-        assert len(timeline) >= 1
-        assert all(b.total >= 0 for b in timeline)
+        assert sum(b.total for b in timeline) == len(entries) == 15
 
 
 class TestMixedTimezones:

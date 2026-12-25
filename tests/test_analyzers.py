@@ -140,7 +140,8 @@ class TestTimelineAnalyzer:
             _make_entry(4, LogLevel.WARNING, ts=base + timedelta(hours=2)),
         ]
         timeline = analyze_timeline(entries, bucket_minutes=60)
-        assert len(timeline) >= 2
+        assert [b.total for b in timeline] == [2, 1, 1]
+
     def test_error_rate(self):
         base = datetime(2024, 1, 15, 10, 0, 0)
         entries = [
